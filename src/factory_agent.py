@@ -355,8 +355,7 @@ class Task:
         with contextlib.suppress(FactoryError):  # a leftover branch is harmless
             branch = f"repos/{self.repo}/git/refs/heads/{self.branch}"
             self.on_github("worker", "api", "-X", "DELETE", branch)
-        if (state := github.deployed(self.repo, merged)) != "succeeded":
-            raise FactoryError(f"merged {link}, but the production deploy {state}")
+        github.watch_main(self.repo, link, merged)
         return f"{github.LANDED} {link}"
 
 

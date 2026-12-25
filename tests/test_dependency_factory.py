@@ -1184,6 +1184,7 @@ def landing(monkeypatch, tmp_path):
     monkeypatch.setattr(dependency_factory, "read_files", lambda root=checkout: _read(root))
     monkeypatch.setattr(github, "finished_tests", lambda *a: {"conclusion": "success"})
     monkeypatch.setattr(github, "deployed", lambda *a: "succeeded")
+    monkeypatch.setattr(github, "failed_on_main", lambda *a: [])
 
     class Landing:
         def __init__(self):
@@ -1388,10 +1389,67 @@ def test_landing_repeats_the_checks(landing):
     assert landing.calls == []
 
 
-def test_a_failed_deploy_fails_the_run(landing, monkeypatch):
-    monkeypatch.setattr(github, "deployed", lambda *a: "failed")
-    with pytest.raises(FactoryError, match="production deploy failed"):
+@pytest.mark.parametrize(
+    ("deploy", "failed", "why"),
+    [
+        ("failed", [], "the production deploy failed"),
+        ("succeeded", ["Docs (URL)", "Lint (URL)"], "this failed on main: Docs (URL), Lint (URL)"),
+        ("succeeded", None, "the workflows on main did not finish within 25 minutes"),
+        (
+            "failed",
+            ["Docs (URL)"],
+            "the production deploy failed and this failed on main: Docs (URL)",
+        ),
+    ],
+)
+def test_a_failure_after_the_merge_fails_the_run(landing, monkeypatch, deploy, failed, why):
+    watched = []
+    monkeypatch.setattr(github, "deployed", lambda repo, sha: watched.append(sha) or deploy)
+    monkeypatch.setattr(github, "failed_on_main", lambda repo, sha: watched.append(sha) or failed)
+    with pytest.raises(FactoryError) as error:
         landing.land()
+    assert str(error.value) == f"merged https://github.com/owner/repo/pull/9, but {why}"
+    assert watched == [landing.main()] * 2
+
+
+def test_every_workflow_on_main_is_waited_for(monkeypatch):
+    def runs(**conclusions):
+        """A conclusion of None is a run that has not finished."""
+        return [
+            {
+                "name": name,
+                "status": "completed" if conclusion else "in_progress",
+                "conclusion": conclusion,
+                "html_url": f"https://github.com/owner/repo/actions/runs/{name}",
+            }
+            for name, conclusion in conclusions.items()
+        ]
+
+    looks = [
+        [],  # GitHub needs a moment to start them.
+        runs(docs="failure", tests=None),
+        runs(docs="failure", tests="success", old="cancelled", none="skipped", slow="timed_out"),
+    ]
+    asked = []
+
+    def run(*command):
+        asked.append(command)
+        return json.dumps({"workflow_runs": looks[len(asked) - 1]})
+
+    def wait_for(check, minutes):
+        while (answer := check()) is None:
+            pass
+        return answer
+
+    monkeypatch.setattr(github, "run", run)
+    monkeypatch.setattr(github, "wait_for", wait_for)
+    assert github.failed_on_main("owner/repo", "c0ffee") == [
+        "docs (https://github.com/owner/repo/actions/runs/docs)",
+        "slow (https://github.com/owner/repo/actions/runs/slow)",
+    ]
+    # Another branch can hold the same commit, and other events start runs that are not about it.
+    url = "repos/owner/repo/actions/runs?branch=main&event=push&head_sha=c0ffee&per_page=100"
+    assert asked == [("gh", "api", url)] * 3
 
 
 REASON = "tests failed with the npm:webby update"

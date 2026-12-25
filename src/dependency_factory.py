@@ -358,8 +358,7 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
         # harmless, so a failure here must not hide what happened above.
         with contextlib.suppress(FactoryError):
             github.run("git", "push", "origin", "--delete", f"refs/heads/{branch}")
-    if (state := github.deployed(repo, landed)) != "succeeded":
-        raise FactoryError(f"merged {pull}, but the production deploy {state}")
+    github.watch_main(repo, pull, landed)
     return f"{github.LANDED} {pull}\n\n{changes(units, before, after)}"
 
 

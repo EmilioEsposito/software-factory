@@ -446,6 +446,7 @@ def hub(monkeypatch, tmp_path, repositories):
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check() or check())
     monkeypatch.setattr(github, "finished_tests", hub.finished_tests)
     monkeypatch.setattr(github, "deployed", hub.deployed)
+    monkeypatch.setattr(github, "failed_on_main", lambda *a: [])
     for name, value in {
         "GITHUB_REPOSITORY": "owner/repo",
         "GITHUB_RUN_ID": "42",

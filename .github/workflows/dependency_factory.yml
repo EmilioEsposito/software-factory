@@ -144,7 +144,7 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.routine != '0' }}
     environment: factory # the bots sign in only from here, and only main can use it
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       actions: write # read the Tests run and start a follow-up run or the agent
       contents: read

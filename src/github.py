@@ -113,6 +113,42 @@ def deployed(repo: str, sha: str) -> str:
     return wait_for(reported, minutes=25) or "was not reported within 25 minutes"
 
 
+def failed_on_main(repo: str, sha: str) -> list[str] | None:
+    """Wait for the workflows that this commit started on main, and return the ones that failed."""
+    url = f"repos/{repo}/actions/runs?branch=main&event=push&head_sha={sha}&per_page=100"
+    # A newer push can cancel a run, which says nothing about this commit.
+    fine = ("success", "neutral", "skipped", "cancelled")
+
+    def finished():
+        runs = json.loads(run("gh", "api", url))["workflow_runs"]
+        if not runs or any(entry["status"] != "completed" for entry in runs):
+            return None
+        return [
+            f"{entry['name']} ({entry['html_url']})"
+            for entry in runs
+            if entry["conclusion"] not in fine
+        ]
+
+    return wait_for(finished, minutes=25)
+
+
+def watch_main(repo: str, pull: str, sha: str) -> None:
+    """Wait for what a merge started, and raise an error if any of it failed.
+
+    GitHub tells only whoever merged about a failed run on main, and here that is a bot.
+    """
+    wrong = []
+    if (state := deployed(repo, sha)) != "succeeded":
+        wrong.append(f"the production deploy {state}")
+    failed = failed_on_main(repo, sha)
+    if failed is None:
+        wrong.append("the workflows on main did not finish within 25 minutes")
+    elif failed:
+        wrong.append(f"this failed on main: {', '.join(failed)}")
+    if wrong:
+        raise FactoryError(f"merged {pull}, but {' and '.join(wrong)}")
+
+
 # --- The agents and the owner ------------------------------------------------
 
 

@@ -6,7 +6,8 @@ Nothing merges, runs an agent or costs money until the last step.
 
 - **Tests on every pull request**, in a workflow named `tests.yml`, with its jobs as required checks
   on `main`. They are the only review that a routine update gets, so they have to install and build
-  what production does.
+  what production does. The workflow also has to run on `main` itself, where the factory looks after
+  a merge whether everything still passes.
 - **Lockfiles**: a `pnpm-lock.yaml` with its `pnpm-workspace.yaml` at the root, and a `uv.lock` for
   each Python project.
 - **Pinned versions**: `.python-version`, `.nvmrc` and `packageManager` in `package.json`.
