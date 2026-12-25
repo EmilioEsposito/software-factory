@@ -131,7 +131,7 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
     # title. So only our own branches count, and only runs that somebody started on purpose.
     since = (datetime.now(UTC) - timedelta(days=30)).date()
     recent = ("--workflow", AGENT, "--event", "workflow_dispatch", "--created", f">={since}")
-    fields = ("--json", "displayTitle,status", "--limit", "100")
+    fields = ("--json", "displayTitle,status,conclusion", "--limit", "100")
     runs = json.loads(run("gh", "run", "list", "--repo", repo, *recent, *fields))
     fields = ("--json", "title,headRefName,isCrossRepository", "--limit", "100")
     pulls = [
@@ -139,7 +139,8 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
         for pull in json.loads(run("gh", "pr", "list", "--repo", repo, *fields))
         if pull["headRefName"].startswith("factory-agent/") and not pull["isCrossRepository"]
     ]
-    had = {entry["displayTitle"] for entry in runs}
+    # GitHub skips a run while one of the switches is off, so nobody has seen that task.
+    had = {entry["displayTitle"] for entry in runs if entry["conclusion"] != "skipped"}
     upgrading = any(is_upgrade(title) for title in pulls)
     waiting = [
         (title, task)

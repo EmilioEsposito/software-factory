@@ -150,7 +150,8 @@ def test_the_job_that_holds_the_keys():
     # Only the step that needs the keys has them, and everything is installed by then.
     assert all("secrets." not in json.dumps(step) for step in (*steps, install, failed))
     assert install["run"] == "uv sync --locked --no-dev --project ../factory"
-    assert task["run"] == "../factory/.venv/bin/python ../factory/src/factory_agent.py"
+    python = '"$GITHUB_WORKSPACE/factory/.venv/bin/python"'
+    assert task["run"] == f"{python} ../factory/src/factory_agent.py"
     code = "".join((SOURCE / name).read_text() for name in ("factory_agent.py", "claude.py"))
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))} - {"REASON"}

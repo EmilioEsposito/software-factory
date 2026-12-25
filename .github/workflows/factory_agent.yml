@@ -86,7 +86,7 @@ jobs:
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
-        run: ../factory/.venv/bin/python ../factory/src/factory_agent.py
+        run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/factory_agent.py'
       # Nobody watches these runs, so a failure opens an issue.
       - if: ${{ failure() }}
         env:

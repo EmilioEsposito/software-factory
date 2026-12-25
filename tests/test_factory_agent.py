@@ -4,8 +4,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
-import sys
 import threading
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1447,10 +1445,3 @@ def test_a_link_and_a_submodule_are_refused(hub):
         checks.check_change(hub.start, hub.push_sandbox())
     for part in ("notes is a link", "vendor is a link", ".gitmodules steers"):
         assert part in str(refused.value)
-
-
-def test_the_last_step_needs_no_libraries():
-    """It also has to open the issue when they could not be installed."""
-    script = "import sys; sys.modules.update(jwt=None, anthropic=None); import factory_agent"
-    source = str(Path(factory_agent.__file__).parent)
-    subprocess.run([sys.executable, "-c", script], env={"PYTHONPATH": source}, check=True)

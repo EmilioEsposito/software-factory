@@ -347,8 +347,8 @@ def test_a_range_cannot_carry_text_to_the_agent(fix, spec):
 TASKS = [("Upgrade `a` to 2", "Task a"), ("Upgrade `b` to 2", "Task b")]
 
 
-def agent_run(name, status="completed"):
-    return {"displayTitle": f"Upgrade `{name}` to 2", "status": status}
+def agent_run(name, status="completed", conclusion="success"):
+    return {"displayTitle": f"Upgrade `{name}` to 2", "status": status, "conclusion": conclusion}
 
 
 def agent_pull(branch="factory-agent/1", fork=False, title="Upgrade `c` to 2"):
@@ -364,6 +364,8 @@ FIX = agent_pull(title="Fix `d`")
         ([], [], "a"),
         ([agent_run("a")], [], "b"),
         ([agent_run("a"), agent_run("b")], [], None),
+        ([agent_run("a", conclusion="failure")], [], "b"),
+        ([agent_run("a", conclusion="skipped")], [], "a"),  # while the agents were switched off
         ([agent_run("c", "in_progress")], [], None),
         ([], [agent_pull()], None),
         ([], [agent_pull(fork=True)], "a"),  # a stranger chooses the name of a fork's branch
@@ -380,7 +382,9 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
         # Otherwise GitHub also lists the runs that a stranger's pull request started.
         on_purpose = ("--event", "workflow_dispatch") in zip(command, command[1:], strict=False)
         others = [] if on_purpose else [agent_run("a"), agent_run("b", "in_progress")]
-        return json.dumps({"run": runs + others, "pr": pulls}.get(command[1]))
+        rows = {"run": runs + others, "pr": pulls}.get(command[1], [])
+        fields = command[command.index("--json") + 1].split(",") if rows else []
+        return json.dumps([{field: row[field] for field in fields} for row in rows])
 
     monkeypatch.setattr(github, "run", run)
     assert github.ask_agent("owner/repo", TASKS) is None
@@ -411,7 +415,7 @@ def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, runs, pulls, st
 
     def run(*command):
         calls.append(command)
-        done = [{"displayTitle": title, "status": "completed"} for title in runs]
+        done = [agent_run("") | {"displayTitle": title} for title in runs]
         return json.dumps({"run": done, "pr": pulls}.get(command[1]))
 
     monkeypatch.setattr(github, "run", run)
