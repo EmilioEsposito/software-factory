@@ -78,7 +78,14 @@ Workload federation, add two policies for this repository:
 | Workflow file | `.github/workflows/dependency_factory.yml` | `.github/workflows/factory_agent.yml` |
 | Branch | `main` | `main` |
 | Trigger events | `schedule` and `workflow_dispatch` | `workflow_dispatch` |
-| Additional claim | `environment` is `factory` | `environment` is `factory` |
+| Additional claim | `environment_node_id` is the ID of the environment | The same |
+
+The form does not accept the name of the environment. This prints its ID, which changes if you ever
+create the environment again:
+
+```bash
+gh api repos/{owner}/{repo}/environments/factory --jq .node_id
+```
 
 Then remove `secrets` from both files in your repository.
 
