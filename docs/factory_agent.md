@@ -161,7 +161,8 @@ of the repository.
   owner.
 - **Turn it off:** `gh variable delete FACTORY_AGENTS`. The dependency factory keeps running and
   leaves the other updates to a person.
-- **Try a task again:** start it by hand. The workflows send each title once in 30 days.
+- **Try a task again:** start it by hand. The workflows send each title once in 30 days. A run that
+  GitHub skipped because the agents were off does not count.
 - **When something breaks** and there is no pull request to say so, or when an error has to wait,
   the issue "Software factory needs help" has the reason.
 - **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or

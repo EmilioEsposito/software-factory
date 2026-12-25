@@ -47,7 +47,8 @@ run that it links to has the link to the error.
   next run, up to 7 days.
 - While five pull requests of the agent are open, a run starts nothing. It lists the errors that
   wait in the issue "Software factory needs help".
-- Each task is given once in 30 days, unless the error comes back.
+- Each task is given once in 30 days, unless the error comes back. A run that GitHub skipped because
+  the agents were off does not count.
 - Only production counts. An error without a route, a job, a tool or a line of code is left out,
   because there is nothing to look at.
 
