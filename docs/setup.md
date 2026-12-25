@@ -79,8 +79,13 @@ you can still merge and push without anybody's approval.
 | `main` | Changes need a pull request with an approval, by an account that did not push the last commit. Files that `CODEOWNERS` gives to you need your approval. A new commit cancels earlier approvals | No bot can change `main` alone |
 | All, except those that start with `factory-agent/` or `dependency-factory/` | Nobody can create, change or delete them. The reviewer bot may change `main`, but only by merging a pull request | The worker cannot merge a change that waits for you, or add a commit to a person's pull request |
 
-If a host makes a preview of each pull request, switch that off for the branches of the bots. A
-preview would run the code of an agent before anybody has reviewed it.
+### No keys for the bots' code
+
+The checks of a pull request run its own scripts, before anybody has read them. So look at each
+workflow that a pull request starts, also when it is closed, and at each preview that a host makes.
+If one of them gives a key to those scripts, leave out the branches of the bots, or let the job
+check out `main`. The bots cannot change the workflows themselves, because their Apps lack the
+permission.
 
 ## 4. Give the agents an account
 

@@ -120,8 +120,8 @@ to give them orders (prompt injection). So nothing here relies on one agent beha
   owner wrote, and marks it as a quote.
 - Anthropic checks each command and edit, and can refuse it. A call that needs a person's approval
   is refused too, because nobody is there.
-- The pull request gets no preview, which would run the code before anybody has reviewed it. The
-  host that makes the previews [has to leave out these branches](setup.md#the-rules-for-branches).
+- The checks of the pull request run its own scripts before anybody has read them. So they get no
+  keys, and it gets no preview. [Each repository has to see to that](setup.md#no-keys-for-the-bots-code).
 
 Two risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
 reaches production. And the job that holds the keys uses a few Python packages from `uv.lock`, such
