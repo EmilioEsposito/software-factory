@@ -2,7 +2,7 @@
 
 Anthropic runs the model and gives each session a container of its own. Neither the model nor the
 code in that container is given a GitHub token. Anthropic keeps the tokens outside and adds them to
-what leaves: one to `git push`, one to the calls of GitHub's tools.
+what leaves: one to what Git sends, one to the calls of GitHub's tools.
 
 Another platform needs a module like this one, with a class `Agent` that has the same methods. It
 goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
@@ -147,9 +147,8 @@ class Agent:
             "type": "github_repository",
             "url": f"https://github.com/{bot.repo}",
             "checkout": {"type": "commit", "sha": commit},
+            "authorization_token": for_git,
         }
-        if for_git:
-            repository["authorization_token"] = for_git
         self.id = client.beta.sessions.create(
             agent=sync(client.beta.agents, definition(kind, bot.repo)).id,
             environment_id=sync(client.beta.environments, ENVIRONMENT).id,
@@ -163,13 +162,13 @@ class Agent:
         link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
         github.report(f"The {kind} is at work: {link}")
 
-    def new_tokens(self) -> tuple[str | None, str]:
-        """One for `git push` and one for GitHub's tools."""
+    def new_tokens(self) -> tuple[str, str]:
+        """One for Git and one for GitHub's tools."""
         if self.kind == "worker":
             return self.bot.token(contents="write"), self.bot.token(pull_requests="write")
-        # The reviewer cannot push. Its other token has every permission of its App, because GitHub
-        # counts an approval only from a bot that is allowed to write.
-        return None, self.bot.token()
+        # With Git, the reviewer can only read. Its other token has every permission of its App,
+        # because GitHub counts an approval only from a bot that is allowed to write.
+        return self.bot.token(contents="read"), self.bot.token()
 
     def wake(self, text: str, cents: int) -> str:
         """Continue the worker's session. Its old tokens may have run out, so it gets new ones."""

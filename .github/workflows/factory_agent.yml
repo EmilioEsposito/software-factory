@@ -67,6 +67,9 @@ jobs:
         with:
           python-version-file: repo/.python-version
       - run: sh .github/software-factory/prepare.sh task
+      - run: gh auth setup-git # Git has to sign in to read a private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
       # What this program needs is in place before the step that has the keys.
       - run: uv sync --locked --no-dev --project ../factory
         env:

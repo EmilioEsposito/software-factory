@@ -56,9 +56,9 @@ looks at the result.
 **No agent sees a token.** The keys of both bots stay in GitHub, where only workflows on `main` can
 use them. The program turns them into tokens that last an hour, and makes new ones each time it
 wakes the worker. Anthropic keeps those outside the containers and adds them to what leaves: one to
-`git push`, one to the calls of GitHub's tools. Code in the worker's container can still push while
-that token lasts, so [rules on GitHub](setup.md#the-rules-for-branches) limit it to branches of the
-factory.
+what Git sends, one to the calls of GitHub's tools. With Git, the reviewer can only read. Code in
+the worker's container can still push while that token lasts, so
+[rules on GitHub](setup.md#the-rules-for-branches) limit it to branches of the factory.
 
 ## What waits for the owner
 

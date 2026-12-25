@@ -508,17 +508,19 @@ def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
     exchange = cloud.sent("/v1/oauth/token")[0]
     assert (exchange["assertion"], exchange["federation_rule_id"]) == ("who-i-am", "rule")
     worker, reviewer = cloud.sent("/v1/sessions")
-    (repository,) = worker["resources"]
-    for_git = repository.pop("authorization_token")
     place = {"type": "github_repository", "url": "https://github.com/owner/repo"}
-    start = {**place, "checkout": {"type": "commit", "sha": hub.start}}
-    assert repository == start
-    assert reviewer["resources"] == [start], "main as it is, and no token to push with"
+    for_git = []
+    for (repository,) in (worker["resources"], reviewer["resources"]):
+        for_git.append(repository.pop("authorization_token"))
+        assert repository == {**place, "checkout": {"type": "commit", "sha": hub.start}}
 
     vaults = [cloud.sent(f"/v1/vaults/vault_{n}/credentials")[0]["auth"] for n in (1, 2)]
     assert {auth["mcp_server_url"] for auth in vaults} == {claude.GITHUB_TOOLS["url"]}
     here = {"repositories": ["repo"]}
-    assert cloud.tokens[for_git] == {**here, "permissions": {"contents": "write"}}
+    assert [cloud.tokens[token] for token in for_git] == [
+        {**here, "permissions": {"contents": "write"}},
+        {**here, "permissions": {"contents": "read"}},  # so the reviewer cannot push
+    ]
     assert [cloud.tokens[auth["token"]] for auth in vaults] == [
         {**here, "permissions": {"pull_requests": "write"}},
         here,  # GitHub counts an approval only from a bot that may write

@@ -147,6 +147,8 @@ def test_the_job_that_holds_the_keys():
     checkout, *steps, install, task, failed = job["steps"]
     # Only the commit of main that the run started on, never the agent's branch.
     assert checkout["with"] == {"path": "repo", "persist-credentials": "false"}
+    # The program reads the agent's commit and `main` with Git, also in a private repository.
+    assert "gh auth setup-git" in [step.get("run") for step in steps]
     # Only the step that needs the keys has them, and everything is installed by then.
     assert all("secrets." not in json.dumps(step) for step in (*steps, install, failed))
     assert install["run"] == "uv sync --locked --no-dev --project ../factory"
