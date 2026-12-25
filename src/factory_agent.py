@@ -8,11 +8,11 @@
 
 A problem in step 2 or 3 goes back to the worker, twice at most. In the end this program merges the
 change, or asks the owner on the pull request. Without a pull request, the run fails and opens an
-issue, unless the task offers to end with `Nothing to do:`. README.md beside this file has the
-picture.
+issue, unless the task offers to end with `Nothing to do:`. docs/factory_agent.md has the picture.
 
-The agents (agent.py) run in Anthropic's cloud, and each one is its own bot on GitHub. This program
-runs in GitHub Actions. It holds the keys of both bots, so it never runs what an agent wrote.
+The agents (agents.py) run in the cloud of a platform, such as Anthropic's (claude.py), and each one
+is its own bot on GitHub. This program runs in GitHub Actions. It holds the keys of both bots, so it
+never runs what an agent wrote.
 """
 
 from __future__ import annotations
@@ -22,12 +22,15 @@ import json
 import os
 import sys
 import textwrap
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.with_name("dependency-factory")))
-import factory  # the lockfile checks and GitHub helpers that both lanes use
-from agent import Agent, Bot, sign_in
+import claude
+import github
+from agents import DONE, Bot
 from checks import Problem, check_change, check_tests, shortened
+from settings import SETTINGS, FactoryError
+
+# What can run an agent. The settings name one of these for the worker and one for the reviewer.
+PLATFORMS = {"claude": claude.Agent}
 
 # Limits for one task. The Console workspace also has a monthly one.
 MAX_DOLLARS = 5
@@ -39,9 +42,19 @@ MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner li
 NOTHING = "Nothing to do:"
 
 
+def platform(kind: str):
+    """What runs the worker or the reviewer in this repository."""
+    name = getattr(SETTINGS.agents, kind)
+    if name not in PLATFORMS:
+        raise FactoryError(
+            f"the settings let {name!r} run the {kind}, which is none of {[*PLATFORMS]}"
+        )
+    return PLATFORMS[name]
+
+
 def read(path: str):
     """Read from GitHub's API, and survive a moment without it."""
-    return factory.wait_for(lambda: json.loads(factory.run("gh", "api", path)), minutes=2)
+    return github.wait_for(lambda: json.loads(github.run("gh", "api", path)), minutes=2)
 
 
 class Task:
@@ -49,12 +62,12 @@ class Task:
 
     def __init__(self, title: str, text: str, worker: Bot, reviewer: Bot):
         self.title, self.text, self.repo = title, text, worker.repo
-        self.owner = self.repo.split("/")[0]
         run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
         self.branch = f"factory-agent/{run}-{attempt}"
         self.link = f"{os.environ['GITHUB_SERVER_URL']}/{self.repo}/actions/runs/{run}"
         self.bots = {"worker": worker, "reviewer": reviewer}
-        self.client, self.agents = sign_in(), []
+        self.platforms = {kind: platform(kind) for kind in self.bots}
+        self.agents = []
         # The commit that was checked last, what changes in its lockfiles, and if the tests passed
         self.commit, self.moves, self.passed = None, None, False
         # If the worker added to an older pull request, the last commit from before this task
@@ -65,7 +78,7 @@ class Task:
         name, before = self.bots["worker"].name, self.open_pulls()
         worker = self.start(
             "worker",
-            factory.run("git", "rev-parse", "HEAD"),
+            github.run("git", "rev-parse", "HEAD"),
             self.title,
             f"# {self.title}\n\n{self.text}\n\n# Where it goes\n\n"
             f"Commit as `{name} <{name}@users.noreply.github.com>` and push to the new branch "
@@ -77,18 +90,18 @@ class Task:
         if not (pull := self.find_pull()):
             said = worker.last_words()
             nothing = NOTHING in self.text and said.lstrip("*`").startswith(NOTHING)
-            if nothing and stopped == "end_turn":
+            if nothing and stopped == DONE:
                 return said
-            raise factory.FactoryError(f"no pull request ({stopped}): {said}")
+            raise FactoryError(f"no pull request ({stopped}): {said}")
         link = pull["html_url"]
-        factory.report(f"Its pull request: {link}")
+        github.report(f"Its pull request: {link}")
         try:
             reasons = self.get_approval(worker, stopped)
             if self.earlier:
                 reasons.append("it already waited for you before this change")
             if os.environ.get("FACTORY_AGENT_MERGES") != "true":
                 reasons.append("the agents may not merge anything yet (`FACTORY_AGENT_MERGES`)")
-        except factory.FactoryError as error:  # The owner can still use what is there.
+        except FactoryError as error:  # The owner can still use what is there.
             reasons = [str(error)]
         if not (pull := self.find_pull()):
             return f"Somebody closed or merged {link}, so this task is over."
@@ -97,44 +110,44 @@ class Task:
         self.on_github("worker", "pr", "ready", link)
         return self.ask_owner(link, reasons) if reasons else self.merge(link)
 
-    def get_approval(self, worker: Agent, stopped: str) -> list[str]:
+    def get_approval(self, worker, stopped: str) -> list[str]:
         """Send each problem back to the worker, until the tests pass and the reviewer approves.
 
         Return any reasons why the owner has to decide.
         """
         what = ""
         for fixes in range(MAX_FIXES + 1):
-            if stopped != "end_turn":
-                raise factory.FactoryError(f"the worker did not finish: {stopped}")
+            if stopped != DONE:
+                raise FactoryError(f"the worker did not finish: {stopped}")
             if not (pull := self.find_pull()):
-                raise factory.FactoryError("somebody closed the pull request")
+                raise FactoryError("somebody closed the pull request")
             # An argument can convince a reviewer, but not a program or a test.
             if pull["head"]["sha"] == self.commit and not self.passed:
                 said = worker.last_words()
-                raise factory.FactoryError(f"{what} The worker changed nothing and says: {said}")
+                raise FactoryError(f"{what} The worker changed nothing and says: {said}")
             try:
                 return self.check(pull)
             except Problem as problem:
                 what = problem.args[0]
-                factory.report(what)
+                github.report(what)
                 if fixes == MAX_FIXES:
-                    raise factory.FactoryError(f"after {fixes} fixes: {what}") from None
+                    raise FactoryError(f"after {fixes} fixes: {what}") from None
                 text = [*problem.args, "Fix this on the same branch and push it. Then stop."]
                 stopped = worker.wake("\n\n".join(text), self.cents_for(worker))
 
     # The agents
 
-    def start(self, kind: str, commit: str, title: str, text: str) -> Agent:
+    def start(self, kind: str, commit: str, title: str, text: str):
         cents = self.cents_for(None)
-        agent = Agent(self.client, kind, self.bots[kind], commit, title, text, cents)
+        agent = self.platforms[kind](kind, self.bots[kind], commit, title, text, cents)
         self.agents.append(agent)
         return agent
 
-    def cents_for(self, agent: Agent | None) -> int:
+    def cents_for(self, agent) -> int:
         """What this agent may cost in total, so that the whole task stays below its limit."""
         cents = MAX_DOLLARS * 100 - sum(a.cents() for a in self.agents if a is not agent)
         if cents <= (agent.cents() if agent else 0):
-            raise factory.FactoryError(f"this task has used up its ${MAX_DOLLARS}")
+            raise FactoryError(f"this task has used up its ${MAX_DOLLARS}")
         return cents
 
     def close(self) -> None:
@@ -146,15 +159,16 @@ class Task:
 
     def on_github(self, kind: str, *command: str) -> str:
         """Act as one of the bots, with a new token."""
-        return factory.as_bot(self.bots[kind].token(), "gh", *command)
+        return github.as_bot(self.bots[kind].token(), "gh", *command)
 
     def open_pulls(self) -> list[dict]:
         """The worker's pull requests. Anybody could open one from its branches, so look who did."""
-        ours, name = f"{self.owner}:factory-agent/", self.bots["worker"].name
+        account, name = self.repo.split("/")[0], self.bots["worker"].name
         return [
             p
             for p in read(f"repos/{self.repo}/pulls?base=main&per_page=100")
-            if p["head"]["label"].startswith(ours) and p["user"]["login"] == name
+            if p["head"]["label"].startswith(f"{account}:factory-agent/")
+            and p["user"]["login"] == name
         ]
 
     def find_pull(self) -> dict | None:
@@ -163,8 +177,8 @@ class Task:
 
     def offer(self, pulls: list[dict]) -> str:
         """Name the open pull requests that this task may go into. An upgrade always stays alone."""
-        pulls = [p for p in pulls if not factory.is_upgrade(p["title"])]
-        if not pulls or factory.is_upgrade(self.title):
+        pulls = [p for p in pulls if not github.is_upgrade(p["title"])]
+        if not pulls or github.is_upgrade(self.title):
             return ""
         listed = [f"- {p['number']}, branch `{p['head']['ref']}`: {p['title']}" for p in pulls]
         return (
@@ -172,7 +186,7 @@ class Task:
             "belongs in one of them. Then push to its branch, and open no other.\n\n"
         ) + "\n".join(listed)
 
-    def follow(self, worker: Agent, before: list[dict]) -> None:
+    def follow(self, worker, before: list[dict]) -> None:
         """If the worker added its change to an older pull request, go on with that one."""
         heads = {p["number"]: p["head"]["sha"] for p in before}
 
@@ -188,7 +202,7 @@ class Task:
         used = [p for p in self.open_pulls() if is_used(p)]
         if len(used) > 1:
             links = ", ".join(p["html_url"] for p in used)
-            raise factory.FactoryError(f"the worker used more than one pull request: {links}")
+            raise FactoryError(f"the worker used more than one pull request: {links}")
         if not used or used[0]["number"] not in heads:
             return
         (pull,) = used
@@ -197,7 +211,7 @@ class Task:
         text = f"{pull['body'] or ''}\n\n# {self.title}\n\n{worker.last_message()}"
         # As a draft, nobody can merge it before the new commit is checked. That commit has already
         # cancelled the approval, so the task can also go on without this.
-        with contextlib.suppress(factory.FactoryError):
+        with contextlib.suppress(FactoryError):
             self.on_github("worker", "pr", "ready", pull["html_url"], "--undo")
         path = f"repos/{self.repo}/pulls/{pull['number']}"
         new = ("-f", f"title={title}", "-f", f"body={text}")
@@ -220,7 +234,7 @@ class Task:
             reasons += self.review(pull, base)
             if reasons or not self.compare(self.commit)[0]:
                 return reasons
-        raise factory.FactoryError("main moved three times during the tests and the review")
+        raise FactoryError("main moved three times during the tests and the review")
 
     def compare(self, commit: str) -> tuple[int, str]:
         """How many commits of main the branch lacks, and the newest one that it has."""
@@ -233,7 +247,7 @@ class Task:
         expected = ("-f", f"expected_head_sha={self.commit}")
         try:
             self.on_github("worker", "api", "-X", "PUT", update, *expected)
-        except factory.FactoryError as error:
+        except FactoryError as error:
             said = textwrap.indent(str(error), "> ")
             raise Problem(
                 "`main` has moved, and GitHub cannot merge it into the branch.",
@@ -244,8 +258,8 @@ class Task:
             head = read(f"repos/{self.repo}/commits/heads/{self.branch}")["sha"]
             return head if head != self.commit else None
 
-        if not (head := factory.wait_for(updated, minutes=3)):
-            raise factory.FactoryError("GitHub did not merge the newest main into the branch")
+        if not (head := github.wait_for(updated, minutes=3)):
+            raise FactoryError("GitHub did not merge the newest main into the branch")
         return head
 
     def review(self, pull: dict, base: str) -> list[str]:
@@ -280,7 +294,7 @@ class Task:
         if reviews[-1]["state"] != "APPROVED":
             return ["the reviewer leaves it to you, and its review says why"]
         fields = ("--json", "reviewDecision", "-q", ".reviewDecision")
-        if factory.run("gh", "pr", "view", pull["html_url"], *fields) != "APPROVED":
+        if github.run("gh", "pr", "view", pull["html_url"], *fields) != "APPROVED":
             return ["it changes files that need your approval (`.github/CODEOWNERS`)"]
         return []
 
@@ -301,7 +315,7 @@ class Task:
         repository. So this leaves out what anybody but the bots and the owner wrote, and quotes the
         rest, because a text could otherwise add a heading that names the owner.
         """
-        known, parts = {self.owner, *(bot.name for bot in self.bots.values())}, []
+        known, parts = {SETTINGS.owner, *(bot.name for bot in self.bots.values())}, []
         for kind, belongs_to in (("reviews", "id"), ("comments", "pull_request_review_id")):
             for item in read(f"repos/{self.repo}/pulls/{number}/{kind}?per_page=100"):
                 author = (item["user"] or {}).get("login")
@@ -325,31 +339,31 @@ class Task:
             changes = f"What changes in the lockfiles at {self.commit}:\n\n```text\n{moves}\n```"
         also = f"It now has another change, too: {self.title}. " if self.earlier else ""
         text = (
-            f"@{self.owner}, please merge or close this one. {also}It waits for you because:\n\n"
+            f"@{SETTINGS.owner}, please merge or close this one. {also}It waits for you because:\n\n"
             f"{why}\n\n"
             f"{changes}\n\n[What the agents did]({self.link})"
         )
         self.on_github("reviewer", "pr", "comment", link, "--body", text)
         reviewers = f"repos/{self.repo}/pulls/{link.rsplit('/', 1)[1]}/requested_reviewers"
-        self.on_github("reviewer", "api", reviewers, "-f", f"reviewers[]={self.owner}")
+        self.on_github("reviewer", "api", reviewers, "-f", f"reviewers[]={SETTINGS.owner}")
         return f"{link} waits for the owner because:\n\n{why}"
 
     def merge(self, link: str) -> str:
         text = f"An AI agent wrote this change, and a second one reviewed it.\n\n{self.link}"
         token = self.bots["reviewer"].token()
-        merged = factory.merge(self.repo, link, self.commit, self.title, text, token)
-        with contextlib.suppress(factory.FactoryError):  # a leftover branch is harmless
+        merged = github.merge(self.repo, link, self.commit, self.title, text, token)
+        with contextlib.suppress(FactoryError):  # a leftover branch is harmless
             branch = f"repos/{self.repo}/git/refs/heads/{self.branch}"
             self.on_github("worker", "api", "-X", "DELETE", branch)
-        if (state := factory.deployed(self.repo, merged)) != "succeeded":
-            raise factory.FactoryError(f"merged {link}, but the production deploy {state}")
-        return f"Merged and deployed {link}"
+        if (state := github.deployed(self.repo, merged)) != "succeeded":
+            raise FactoryError(f"merged {link}, but the production deploy {state}")
+        return f"{github.LANDED} {link}"
 
 
 def main() -> int:
     repo, title = os.environ["GITHUB_REPOSITORY"], os.environ["TITLE"]
     if sys.argv[1:] == ["--failed"]:  # the workflow's last step, after a failure in any other
-        factory.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], f"{title}: {os.environ['REASON']}")
+        github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], f"{title}: {os.environ['REASON']}")
         return 0
     try:
         # Taken out of the environment, so no command that this program starts can see a key.
@@ -357,12 +371,12 @@ def main() -> int:
             Bot(repo, os.environ[f"{app}_CLIENT_ID"], os.environ.pop(f"{app}_PRIVATE_KEY"))
             for app in ("FACTORY_APP", "REVIEWER_APP")
         ]
-        factory.report(f"## {title}\n\n{os.environ['TASK']}")
+        github.report(f"## {title}\n\n{os.environ['TASK']}")
         with contextlib.closing(Task(title, os.environ["TASK"], *bots)) as task:
-            factory.report(task.run())
+            github.report(task.run())
     except Exception as error:  # Nobody watches these runs, so the last step opens an issue.
         reason = " ".join(str(error).split()) or type(error).__name__
-        factory.report(f"**Stopped:** {reason}")
+        github.report(f"**Stopped:** {reason}")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"reason={reason}\n")
         return 1

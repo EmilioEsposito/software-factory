@@ -1,0 +1,123 @@
+# Setting it up
+
+Nothing merges, runs an agent or costs money until the last step.
+
+## 1. What the repository needs
+
+- **Tests on every pull request**, in a workflow named `tests.yml`, with its jobs as required checks
+  on `main`. They are the only review that a routine update gets, so they have to install and build
+  what production does.
+- **Lockfiles**: a `pnpm-lock.yaml` with its `pnpm-workspace.yaml` at the root, and a `uv.lock` for
+  each Python project.
+- **Pinned versions**: `.python-version`, `.nvmrc` and `packageManager` in `package.json`.
+- **Dependabot alerts**, but not Dependabot's own security updates, which would do the same work.
+- **Errors in Logfire**, for the third workflow. Production has to send the commit that it runs as
+  `service_version`, and its code has to be in the folder `/app`.
+
+## 2. Copy the files
+
+Copy [example/.github](../example/.github) and change each file:
+
+- **The three workflows**: put the newest commit of this repository after each `@`, and the version
+  of uv that your repository uses after `uv_version`. Keep the names of the files, because the
+  factory looks up its earlier runs by them.
+- **`settings.toml`**: see [below](#settings).
+- **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/prompts). The
+  worker needs the commands that prepare its container and run the tests. The reviewer needs to know
+  what the tests covered.
+- **`prepare.sh`**: it runs in the jobs `resolve`, `task` and `investigate`, for example to change
+  which certificates a job trusts. It never runs in the job that merges routine updates.
+- **`CODEOWNERS`**: every file needs you, except the ones that only list versions.
+
+### Settings
+
+The file needs every name in this table. A missing or an unknown one stops the run.
+
+| Name | What it says |
+| --- | --- |
+| `owner` | The person on GitHub who decides about everything that waits |
+| `deploys` | The statuses that a commit on `main` gets when production runs it. Railway, for example, sets one for each service. With an empty list, the factory does not wait for a deploy |
+| `updates.python` | Each folder with a `pyproject.toml` and a `uv.lock` |
+| `updates.tested_apps` | The pnpm apps that the tests build and test. An npm package is only routine if one of them uses it |
+| `holds` | Packages that stay on their version until a date, with the reason: `vite = { until = 2027-02-01, reason = "breaks the build" }` |
+| `agents.worker`, `agents.reviewer` | The platform that each agent runs on. `claude` is the only one so far |
+| `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
+| `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
+| `errors.project` | The project in Logfire, with its organization |
+| `errors.services` | The services whose errors count |
+| `errors.folders` | The folders with your own code |
+
+## 3. Create the bots
+
+The factory acts as two GitHub Apps. The worker opens a pull request, and the reviewer approves and
+merges it. It takes two because `main` needs an approval, and GitHub does not let anybody approve
+their own pull request. The workflow's own token cannot replace them: GitHub does not count the
+tests that it starts towards the required checks.
+
+1. Create two private GitHub Apps on the account that owns the repository, one for each role, with
+   no webhook and two repository permissions: Contents and Pull requests, both read and write. The
+   reviewer never pushes, but it merges, and GitHub counts an approval only from an App that could
+   push. Give them nothing else: with Administration, an App could change the rules below.
+2. Create a GitHub environment named `factory` that only the branch `main` can use.
+3. Generate a private key on each App's page, save it in that environment, and delete the file. As a
+   repository secret, a workflow on any branch could read it.
+
+   ```bash
+   gh secret set FACTORY_APP_PRIVATE_KEY --env factory < the-worker-key.pem
+   gh secret set REVIEWER_APP_PRIVATE_KEY --env factory < the-reviewer-key.pem
+   ```
+
+4. Install both Apps on this one repository. GitHub offers this once an App has a key.
+
+### The rules for branches
+
+GitHub enforces these (Settings, Rules, Rulesets). Exempt the repository's administrators, so that
+you can still merge and push without anybody's approval.
+
+| Branches | Rule | Reason |
+| --- | --- | --- |
+| `main` | Changes need a pull request with an approval, by an account that did not push the last commit. Files that `CODEOWNERS` gives to you need your approval. A new commit cancels earlier approvals | No bot can change `main` alone |
+| All, except those that start with `factory-agent/` or `dependency-factory/` | Nobody can create, change or delete them. The reviewer bot may change `main`, but only by merging a pull request | The worker cannot merge a change that waits for you, or add a commit to a person's pull request |
+
+If a host makes a preview of each pull request, switch that off for the branches of the bots. A
+preview would run the code of an agent before anybody has reviewed it.
+
+## 4. Give the agents an account
+
+There is no API key. GitHub signs a statement of which workflow is running, and Anthropic exchanges
+it for a token that lasts 10 minutes. This is workload identity federation, also called keyless or
+OIDC sign-in.
+
+1. In the Claude Console, create a workspace for this repository with a monthly limit.
+2. Under Workload identity, add GitHub Actions as an issuer, a service account that belongs only to
+   that workspace, and a rule with the scope `workspace:developer`. The rule should accept only the
+   subject `repo:<owner>/<repository>:environment:factory`, the owner's ID, the branch `main` and
+   the event `workflow_dispatch`.
+3. Save the four IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
+   `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_FEDERATION_RULE_ID`.
+
+## 5. Let it read the errors
+
+Create a read token in Logfire, and a second GitHub environment named `logfire-routine` that only
+the branch `main` can use. Save the token there as `LOGFIRE_GHA_TOKEN`. It can read all text in
+Logfire, so it stays away from the environment of the agents.
+
+Production should not copy a caller's `baggage` header onto its records. Otherwise a stranger could
+write some of [the facts](logfire_investigate.md#what-the-agent-gets-to-see) that the agent gets.
+
+## 6. Turn it on
+
+Each line is a repository variable. Watch the result of one before you set the next.
+
+| Variable | What starts |
+| --- | --- |
+| `FACTORY_APP_CLIENT_ID` and `REVIEWER_APP_CLIENT_ID`, from the Apps' pages | The routine updates, which merge by themselves |
+| `FACTORY_AGENTS`, set to `true` | The agents. Everything that they write waits for you |
+| `FACTORY_AGENT_MERGES`, set to `true` | Changes by the agents merge by themselves, unless a rule gives them to you |
+
+`gh variable delete` turns the same part off again.
+
+## A new version
+
+Change the commit in all three workflows of the repository, in one pull request. If something
+breaks, revert it.

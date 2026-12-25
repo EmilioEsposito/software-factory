@@ -1,0 +1,47 @@
+# Repository guide
+
+The [README](README.md) says what this is and where each part lives. These are the rules that the
+code cannot show, for people and for coding agents.
+
+## Boundaries
+
+- This repository is public, and some that use it are not. Keep out secrets, personal data, and
+  anything about a private repository. Tests and examples use invented names.
+- Nothing in the code, the prompts or the workflows may name a repository that uses the factory, its
+  folders or its services. That belongs in its settings.
+- Every repository that uses this names one commit. Never rewrite the history of `main`, because the
+  commit would be gone and nothing would run there.
+- The tests are the only review that a routine update gets. Loosening a check in `src/checks.py` or
+  `src/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
+- Editing a file in `src/prompts` changes what the agents do. Treat it as a change to the code.
+
+## Workflows
+
+- A job that runs a package manager gets no secret and no permission to write. A package can run
+  code while it is installed.
+- The jobs that hold a key check out this repository at the commit that the caller chose
+  (`job.workflow_sha`), so the code cannot change between a review and the run.
+- Pass values through `env`, never with `${{ }}` inside `run`, where a value could be a command.
+- Name each action by its full commit. Some repositories refuse to run anything else.
+- `example` has to keep working with the shared workflows. The tests compare the two.
+
+## Code
+
+- The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
+- Only the job for the agents installs packages. `dependency_factory.py`, `logfire_investigate.py`
+  and `factory_agent.py --failed` have to work with the standard library alone.
+- `src/claude.py` is the only file that knows the platform behind an agent. A second platform gets a
+  file of its own, with the same class, and one line in `PLATFORMS` in `src/factory_agent.py`.
+- A setting is required and has no default. A missing name stops the run, so that nothing is skipped
+  without a word.
+
+## Checking a change
+
+```bash
+uv run pytest -n auto
+uv run ruff check
+uv run ruff format --check
+```
+
+The tests cannot show that GitHub accepts a workflow, or what an agent does with a new prompt. After
+such a change, move one repository to the new commit first and look at its next run.

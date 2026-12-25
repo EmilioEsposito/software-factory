@@ -1,0 +1,46 @@
+name: Factory agent
+
+# Takes one task to a merged pull request. One AI agent does the work and another one reviews it.
+# How it works, what it costs and how to stop it:
+# https://github.com/EmilioEsposito/software-factory/blob/main/docs/factory_agent.md
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Title of the task and of its pull request
+        type: string
+        required: true
+      task:
+        description: What to do, and how to know that it is done
+        type: string
+        required: true
+
+# The factory reads these names, and the name of this file, to see which tasks the agents have had.
+run-name: ${{ inputs.title }}
+
+concurrency:
+  group: factory-agent
+  queue: max # tasks wait for each other, where GitHub would keep only the newest one
+  cancel-in-progress: false
+
+permissions: {}
+
+# A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
+cache-mode: none
+
+jobs:
+  factory:
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: read
+      statuses: read
+    uses: EmilioEsposito/software-factory/.github/workflows/factory_agent.yml@0000000000000000000000000000000000000000
+    with:
+      title: ${{ inputs.title }}
+      task: ${{ inputs.task }}
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}

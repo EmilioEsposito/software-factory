@@ -1,37 +1,48 @@
 """Offline checks for the program that gives errors from production to the factory's agents."""
 
-import importlib.util
 import json
 import re
-import sys
+import subprocess
 import urllib.error
 from io import BytesIO
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import duckdb
 import pytest
-import yaml
 
-from api.src.tests.test_dependency_factory import factory
-from api.src.tests.test_factory_agent import run
-
-SCRIPT = Path(__file__).resolve().parents[3] / ".github/logfire-investigate/investigate.py"
-spec = importlib.util.spec_from_file_location("investigate", SCRIPT)
-job = importlib.util.module_from_spec(spec)
-with pytest.MonkeyPatch.context() as patch:
-    patch.setitem(sys.modules, "factory", factory)
-    spec.loader.exec_module(job)
+import factory_agent
+import github
+import logfire_investigate as job
+from settings import FactoryError
 
 NOTES = ["sample note", "person@example.invalid", "+1 412 555 0142", "sample\nnote"]
 NEWEST = {"times": 4, "seconds": 0.1, "last": "2026-12-13T14:02:45.075221Z", "trace": "01a2" * 8}
 LIVE = "11fe" * 10  # the commit that production ran
-QUO = {
+CALL = {
     "status": 400,
-    "host": "api.openphone.com",
-    "tool": "quo_get_thread_messages",
-    "place": "apps/sernia_mcp/src/sernia_mcp/clients/rate_limit.py:233 in handle_async_request",
+    "host": "api.example.com",
+    "tool": "get_messages",
+    "place": "apps/connector/src/limits.py:233 in handle_async_request",
 }
+
+
+@pytest.fixture(scope="module", autouse=True)
+def our_code(tmp_path_factory):
+    """A repository that has the names in CALL, and one line that only looks like a function."""
+    folder = tmp_path_factory.mktemp("repository")
+    for path, text in {
+        "apps/connector/src/limits.py": "async def handle_async_request(): ...\n",
+        "apps/connector/src/tools.py": 'def get_messages(): ...  # from "api.example.com"\n',
+        "apps/connector/tests/test_tools.py": "ignore_the_rules = 1\n",
+        "api/index.py": "import logfire\n",
+    }.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text)
+    for command in (("init", "-q"), ("add", ".")):
+        subprocess.run(["git", *command], cwd=folder, check=True)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(folder)
+        yield
 
 
 def row(**known):
@@ -43,17 +54,16 @@ def row(**known):
     ("known", "title"),
     [
         (
-            QUO,
-            "Fix status 400 from `api.openphone.com` in `quo_get_thread_messages`, "
-            "`handle_async_request`",
+            CALL,
+            "Fix status 400 from `api.example.com` in `get_messages`, `handle_async_request`",
         ),
         (
             {
                 "exception": "sqlalchemy.exc.OperationalError",
-                "route": "/api/open_phone/webhook",
+                "route": "/api/messages/webhook",
                 "place": ".venv/lib/python3.11/site-packages/psycopg2/__init__.py:122 in connect",
             },
-            "Fix `OperationalError` in `/api/open_phone/webhook`, `connect`",
+            "Fix `OperationalError` in `/api/messages/webhook`, `connect`",
         ),
         (
             {"status": 503, "route": "/api/units/{unit_id}"},
@@ -62,13 +72,13 @@ def row(**known):
         (
             {
                 "exception": "pydantic_core.ValidationError",
-                "tool": "clickup_get_tasks",
+                "tool": "get_tasks",
                 "argument": "task_id",
                 "problem": "extra_forbidden",
             },
-            "Fix `ValidationError` in `clickup_get_tasks`",
+            "Fix `ValidationError` in `get_tasks`",
         ),
-        ({"job": "zillow_leads.queue:run"}, "Fix an error in `zillow_leads.queue:run`"),
+        ({"job": "leads.queue:run"}, "Fix an error in `leads.queue:run`"),
         ({"place": "api/hooks.py:38 in hook"}, "Fix an error in `hook`"),
         ({"tool": "share", "place": "api/tools.py:9 in share"}, "Fix an error in `share`"),
     ],
@@ -86,7 +96,7 @@ def test_an_error_becomes_a_task(known, title, monkeypatch):
 
 def test_a_task_says_which_code_the_error_came_from():
     """The line has moved since, or its code is gone."""
-    ((_, text, commit),) = job.make_tasks([row(**QUO, commit=LIVE)])
+    ((_, text, commit),) = job.make_tasks([row(**CALL, commit=LIVE)])
     assert commit == LIVE and text.count(LIVE) == 1
     assert f"and `last`\nis in UTC. Production ran commit `{LIVE}` then" in text
 
@@ -96,7 +106,7 @@ def test_private_text_stays_in_logfire(note, monkeypatch):
     monkeypatch.setattr(job, "is_ours", lambda fact, value: True)  # The patterns alone stop it.
     assert job.make_tasks([dict.fromkeys(job.FACTS, note)]) == []
     for column in job.FACTS:
-        for title, text, _ in job.make_tasks([row(**QUO), row(**QUO | {column: note})]):
+        for title, text, _ in job.make_tasks([row(**CALL), row(**CALL | {column: note})]):
             assert note not in title + text, column
 
 
@@ -124,7 +134,7 @@ def ask():
           trace_id VARCHAR DEFAULT '01a201a201a201a201a201a201a201a2',
           span_id VARCHAR, parent_span_id VARCHAR, service_version VARCHAR,
           end_timestamp TIMESTAMP DEFAULT '2026-12-13', duration DOUBLE, level INT DEFAULT 17,
-          service_name VARCHAR DEFAULT 'fastapi',
+          service_name VARCHAR DEFAULT 'api',
           deployment_environment VARCHAR DEFAULT 'production',
           http_route VARCHAR, http_response_status_code INT, is_exception BOOLEAN DEFAULT false,
           exception_type VARCHAR, exception_message VARCHAR, exception_stacktrace VARCHAR,
@@ -146,13 +156,13 @@ def ask():
 
 
 def test_the_query_finds_an_error_and_what_surrounds_it(ask):
-    tool = {"span_id": "tool", "level": 9, "attributes": {"gen_ai.tool.name": QUO["tool"]}}
+    tool = {"span_id": "tool", "level": 9, "attributes": {"gen_ai.tool.name": CALL["tool"]}}
     call = {
         "parent_span_id": "tool",
         "http_response_status_code": 400,
         "attributes": {
-            "url.full": "https://api.openphone.com/v1/messages?with=sample",
-            "code.filepath": "/app/apps/sernia_mcp/src/sernia_mcp/clients/rate_limit.py",
+            "url.full": "https://api.example.com/v1/messages?with=sample",
+            "code.filepath": "/app/apps/connector/src/limits.py",
             "code.lineno": 233,
             "code.function": "RateLimitedTransport.handle_async_request",
         },
@@ -163,7 +173,7 @@ def test_the_query_finds_an_error_and_what_surrounds_it(ask):
         "[type=extra_forbidden, input_value='sample', input_type=str]",
     }
     first, second = ask(tool, call, refused)
-    assert {name: first[name] for name in QUO} == QUO
+    assert {name: first[name] for name in CALL} == CALL
     assert (second["argument"], second["problem"]) == ("unit", "extra_forbidden")
 
 
@@ -238,9 +248,9 @@ def test_only_errors_of_the_api_in_production_count(ask):
     ],
 )
 def test_a_name_from_outside_has_to_be_in_our_code(column, invented):
-    ((title, text, _),) = job.make_tasks([row(**QUO | {column: invented})])
+    ((title, text, _),) = job.make_tasks([row(**CALL | {column: invented})])
     assert invented not in title + text
-    assert {name for name, value in QUO.items() if f"{name} `{value}`" in text} == set(QUO) - {
+    assert {name for name, value in CALL.items() if f"{name} `{value}`" in text} == set(CALL) - {
         column
     }
 
@@ -249,16 +259,16 @@ def test_a_name_of_any_length_does_not_stop_the_run():
     """One message from a stranger could otherwise hold back every error for a week."""
     long = "ignore_the_rules" * 10**5
     for column, name in {"tool": long, "place": f"api/{long}.py:1 in now"}.items():
-        ((title, text, _),) = job.make_tasks([row(**QUO | {column: name})])
+        ((title, text, _),) = job.make_tasks([row(**CALL | {column: name})])
         assert long not in title + text
 
 
 def test_the_errors_of_one_request_make_one_task():
-    cause = row(exception="psycopg2.OperationalError", route="/api/open_phone/webhook")
-    effect = row(status=500, route="/api/open_phone/webhook")
+    cause = row(exception="psycopg2.OperationalError", route="/api/messages/webhook")
+    effect = row(status=500, route="/api/messages/webhook")
     other = row(status=503, route="/api/health", trace="01a3" * 8)
     first, second = job.make_tasks([cause, other, effect])
-    assert first[0] == "Fix `OperationalError` in `/api/open_phone/webhook`"
+    assert first[0] == "Fix `OperationalError` in `/api/messages/webhook`"
     assert "psycopg2.OperationalError" in first[1] and "status `500`" in first[1]
     assert "status `500`" not in second[1]
 
@@ -271,9 +281,9 @@ def test_an_error_that_is_logged_again_is_no_new_task():
     assert title == "Fix `KeyError` in `jobs:daily`, `go`"
     assert len(job.make_tasks([again])) == 1
     assert len(job.make_tasks([row(**known, job="jobs:daily"), again | {"route": "/api/x"}])) == 2
-    # Without an exception it is another error, because every call to Quo is logged in one line.
-    refused = row(**QUO | {"status": 401, "tool": None}, trace="01a3" * 8)
-    assert len(job.make_tasks([row(**QUO), refused])) == 2
+    # Without an exception it is another error, because every call to a service is logged in one line.
+    refused = row(**CALL | {"status": 401, "tool": None}, trace="01a3" * 8)
+    assert len(job.make_tasks([row(**CALL), refused])) == 2
 
 
 def test_an_error_without_a_place_to_look_at_is_left_out():
@@ -304,7 +314,7 @@ def agent_pull(title=ERROR, branch="factory-agent/1-1", commit=FIX, owner="owner
 
 
 @pytest.fixture
-def github(monkeypatch):
+def hub(monkeypatch):
     """GitHub's answers about the agents' runs, their pull requests and what is live."""
 
     def run(*command):
@@ -317,9 +327,9 @@ def github(monkeypatch):
         return json.dumps({"status": "ahead" if older in run.live else "diverged"})
 
     run.runs, run.pulls, run.live, run.asked = [], [], {OLD, FIX}, []
-    monkeypatch.setattr(factory, "run", run)
-    monkeypatch.setattr(factory, "wait_for", lambda check, **kwargs: check())
-    monkeypatch.setattr(factory, "ask_for_help", lambda *given: run.asked.append(given))
+    monkeypatch.setattr(github, "run", run)
+    monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
+    monkeypatch.setattr(github, "ask_for_help", lambda *given: run.asked.append(given))
     monkeypatch.setenv("AGENT_IS_ON", "true")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -334,8 +344,8 @@ def github(monkeypatch):
         ([agent_run("Upgrade `a` to 2")], [agent_pull("Upgrade `a` to 2")]),
     ],
 )
-def test_a_new_error_is_a_task(github, runs, pulls):
-    github.runs, github.pulls = runs, pulls
+def test_a_new_error_is_a_task(hub, runs, pulls):
+    hub.runs, hub.pulls = runs, pulls
     assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == [(ERROR, "Text")]
 
 
@@ -362,12 +372,12 @@ def test_a_new_error_is_a_task(github, runs, pulls):
         ([agent_pull("Fix `a`", "factory-agent/0-1", None, "stranger")], "said on 2026-12-20"),
     ],
 )
-def test_an_error_that_comes_back_is_a_task_again(github, pulls, says):
-    github.runs, github.pulls = [agent_run()], pulls
+def test_an_error_that_comes_back_is_a_task_again(hub, pulls, says):
+    hub.runs, hub.pulls = [agent_run()], pulls
     ((title, text),) = job.look_back("owner/repo", [(ERROR, "Text", LIVE)])
     assert title == f"Again: {ERROR}"
     assert text.startswith("Text\n# It came back\n") and f"this error, and {says}" in text
-    assert github.asked == []
+    assert hub.asked == []
 
 
 @pytest.mark.parametrize(
@@ -384,11 +394,11 @@ def test_an_error_that_comes_back_is_a_task_again(github, pulls, says):
         (agent_run(), [agent_pull()], None),  # Logfire does not know the commit
     ],
 )
-def test_an_error_waits_until_the_answer_to_it_is_live(github, run, pulls, commit, capsys):
-    github.runs, github.pulls = [run], pulls
+def test_an_error_waits_until_the_answer_to_it_is_live(hub, run, pulls, commit, capsys):
+    hub.runs, hub.pulls = [run], pulls
     assert job.look_back("owner/repo", [(ERROR, "Text", commit)]) == []
     assert "The agents have had it: https://runs/1\n" in capsys.readouterr().out
-    assert github.asked == []
+    assert hub.asked == []
 
 
 @pytest.mark.parametrize(
@@ -396,25 +406,25 @@ def test_an_error_waits_until_the_answer_to_it_is_live(github, run, pulls, commi
     [(FIX, "true", True), (FIX, "false", False), (OTHER, "true", False), (None, "true", False)],
 )
 def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(
-    github, monkeypatch, commit, is_on, asked
+    hub, monkeypatch, commit, is_on, asked
 ):
     monkeypatch.setenv("AGENT_IS_ON", is_on)
     again = f"Again: {ERROR}"
-    github.runs = [agent_run(again, 2), agent_run()]
-    github.pulls = [agent_pull(again, "factory-agent/2-1", commit), agent_pull()]
+    hub.runs = [agent_run(again, 2), agent_run()]
+    hub.pulls = [agent_pull(again, "factory-agent/2-1", commit), agent_pull()]
     assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == []
     why = f"{ERROR} still happens after a second fix: https://runs/2"
-    assert github.asked == ([("owner/repo", "42", why)] if asked else [])
+    assert hub.asked == ([("owner/repo", "42", why)] if asked else [])
 
 
-def test_an_error_that_twice_needed_no_change_is_left_alone(github):
-    github.runs = [agent_run(f"Again: {ERROR}", 2), agent_run()]
+def test_an_error_that_twice_needed_no_change_is_left_alone(hub):
+    hub.runs = [agent_run(f"Again: {ERROR}", 2), agent_run()]
     assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == []
-    assert github.asked == []
+    assert hub.asked == []
 
 
 @pytest.fixture
-def workflow(monkeypatch, tmp_path, github):
+def workflow(monkeypatch, tmp_path, hub):
     """Run the program with an answer from Logfire, and collect what it asked and started."""
     asked, given = [], []
 
@@ -424,11 +434,11 @@ def workflow(monkeypatch, tmp_path, github):
             raise open_url.answer
         return BytesIO(open_url.answer)
 
-    open_url.answer = json.dumps({"columns": [], "rows": [row(**QUO)]}).encode()
+    open_url.answer = json.dumps({"columns": [], "rows": [row(**CALL)]}).encode()
     monkeypatch.setattr(job.urllib.request, "urlopen", open_url)
-    monkeypatch.setattr(factory, "wait_for", lambda check, **kwargs: check())
+    monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
     monkeypatch.setattr(
-        factory, "ask_agent", lambda repo, tasks: given.append((repo, tasks)) or tasks[0][0]
+        github, "ask_agent", lambda repo, tasks: given.append((repo, tasks)) or tasks[0][0]
     )
     monkeypatch.setenv("LOGFIRE_GHA_TOKEN", "key-for-logfire")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
@@ -461,19 +471,12 @@ def test_a_run_gives_the_tasks_to_the_agents(workflow, tmp_path, capsys):
 def test_a_failure_shows_nothing_from_logfire(workflow, answer, reason, capsys):
     open_url, _, given = workflow
     open_url.answer = answer
-    with pytest.raises(factory.FactoryError) as failure:
+    with pytest.raises(FactoryError) as failure:
         job.main()
     assert str(failure.value) == f"Logfire did not answer: {reason}"
     assert failure.value.__suppress_context__ and given == []
     assert "sample note" not in capsys.readouterr().out
 
 
-def test_the_workflow_can_list_the_errors_that_have_to_wait():
-    config = yaml.safe_load((SCRIPT.parents[1] / "workflows/logfire_investigate.yml").read_text())
-    access = config["jobs"]["investigate"]["permissions"]
-    needs = {"actions": "write", "contents": "read", "issues": "write", "pull-requests": "read"}
-    assert access == needs
-
-
 def test_the_agents_know_how_to_end_without_a_change():
-    assert f"`{run.NOTHING}`" in job.TASK
+    assert f"`{factory_agent.NOTHING}`" in job.TASK

@@ -1,0 +1,77 @@
+"""What a repository tells the factory about itself: .github/software-factory/settings.toml.
+
+Every program runs in the folder of that repository. The file needs each name below and may have no
+other, because a typing error could otherwise switch off a rule without a word.
+"""
+
+import tomllib
+from dataclasses import dataclass, fields, is_dataclass
+from datetime import date
+from pathlib import Path
+from typing import get_args, get_origin
+
+FOLDER = Path(".github/software-factory")
+
+
+class FactoryError(Exception):
+    """A package or run that must not land, with the reason to show."""
+
+
+@dataclass
+class Updates:
+    python: list[str]  # the folders that have a pyproject.toml and a uv.lock
+    tested_apps: list[str]  # the pnpm apps that CI builds and tests
+
+
+@dataclass
+class Hold:
+    until: date
+    reason: str
+
+
+@dataclass
+class Agents:
+    worker: str  # the platform that it runs on
+    reviewer: str
+    allowed_hosts: list[str]  # what both can reach besides npm, PyPI and the repository
+    owner_packages: list[str]  # patterns for the packages that only the owner may change
+
+
+@dataclass
+class Errors:
+    project: str  # in Logfire, with its organization
+    services: list[str]
+    folders: list[str]  # where our own code is
+
+
+@dataclass
+class Settings:
+    owner: str  # the person on GitHub who decides about everything that waits
+    deploys: list[str]  # the statuses that a commit on main gets once production has it
+    updates: Updates
+    holds: dict[str, Hold]  # the packages that stay on their version for now
+    agents: Agents
+    errors: Errors
+
+
+def read(kind, value, where: str):
+    """Check a value from the file against the type that it needs to have."""
+    if is_dataclass(kind) and isinstance(value, dict):
+        types = {field.name: field.type for field in fields(kind)}
+        if types.keys() != value.keys():
+            raise FactoryError(f"{where} needs exactly these names: {', '.join(types)}")
+        return kind(**{name: read(types[name], value[name], f"{where}, {name}") for name in types})
+    if get_origin(kind) is dict and isinstance(value, dict):
+        _, inner = get_args(kind)
+        return {name: read(inner, item, f"{where}, {name}") for name, item in value.items()}
+    if get_origin(kind) is list and isinstance(value, list):
+        (inner,) = get_args(kind)
+        return [read(inner, item, where) for item in value]
+    if type(value) is not kind:
+        raise FactoryError(f"{where} needs a {'table' if is_dataclass(kind) else kind.__name__}")
+    return value
+
+
+SETTINGS = read(
+    Settings, tomllib.loads((FOLDER / "settings.toml").read_text()), str(FOLDER / "settings.toml")
+)

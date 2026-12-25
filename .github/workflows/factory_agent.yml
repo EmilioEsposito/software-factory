@@ -1,10 +1,10 @@
 name: Factory agent
 
-# Takes one task to a merged pull request. One AI agent does the work and another one reviews it.
-# It stays off until the ANTHROPIC_FEDERATION_RULE_ID variable is set.
-# How it works, what it costs and how to stop it: .github/factory-agent/README.md
+# Takes one task to a merged pull request in the repository that calls this. One AI agent does the
+# work and another one reviews it. It stays off until the variable FACTORY_AGENTS is `true` there.
+# How it works, what it costs and how to stop it: docs/factory_agent.md
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       title:
         description: Title of the task and of its pull request
@@ -14,27 +14,28 @@ on:
         description: What to do, and how to know that it is done
         type: string
         required: true
-
-# The dependency factory reads these names to see which tasks the agents have had.
-run-name: ${{ inputs.title }}
-
-concurrency:
-  group: factory-agent
-  queue: max # tasks wait for each other, where GitHub would keep only the newest one
-  cancel-in-progress: false
+    secrets: # They come from the caller's environment `factory`, but only if it also names them.
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
+      REVIEWER_APP_PRIVATE_KEY:
+        required: true
 
 permissions: {}
 
 # A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
 cache-mode: none
 
+defaults:
+  run:
+    working-directory: repo # the caller's repository, with this one beside it in `factory`
+
 jobs:
-  # Holds the keys of both bots, so it never runs what an agent wrote. The agents work in
-  # Anthropic's cloud, and this job tells them what to do and waits.
+  # Holds the keys of both bots, so it never runs what an agent wrote. The agents work in the cloud
+  # of their platform, and this job tells them what to do and waits.
   task:
     if: >-
       github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
-      && vars.ANTHROPIC_FEDERATION_RULE_ID != '' && vars.FACTORY_APP_CLIENT_ID != ''
+      && vars.FACTORY_AGENTS == 'true' && vars.FACTORY_APP_CLIENT_ID != ''
       && vars.REVIEWER_APP_CLIENT_ID != ''
     environment: factory # holds the keys, and only main can use it
     runs-on: ubuntu-latest
@@ -42,28 +43,34 @@ jobs:
     permissions:
       actions: read # read the Tests run and its log
       contents: read
-      id-token: write # prove to Anthropic which workflow this is, instead of an API key
+      id-token: write # prove to the platform which workflow this is, instead of an API key
       issues: write # ask for help when something breaks
       pull-requests: read
-      statuses: read # read Railway's deploy result
+      statuses: read # read the result of the deploy
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          path: repo
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.9"
           enable-cache: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        id: python
         with:
-          python-version-file: .python-version
-      - name: Bootstrap trusted tooling
-        run: |
-          sudo apt-get update && sudo apt-get install -y ca-certificates
-          sudo sh apps/sernia_mcp/trust/distrust-emsign.sh
-          sh apps/sernia_mcp/trust/bootstrap-pip.sh python
-          python apps/sernia_mcp/trust/check_python_trust.py --require-uv
-      - run: uv sync --locked --only-group factory-agent # before the step that has the keys
+          python-version-file: repo/.python-version
+      - run: sh .github/software-factory/prepare.sh task
+      # What this program needs is in place before the step that has the keys.
+      - run: uv sync --locked --no-dev --project ../factory
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
       - id: task
         timeout-minutes: 330 # below the job's limit, so that the last step can still run
         env:
@@ -79,11 +86,11 @@ jobs:
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
-        run: uv run --no-sync python .github/factory-agent/run.py
+        run: ../factory/.venv/bin/python ../factory/src/factory_agent.py
       # Nobody watches these runs, so a failure opens an issue.
       - if: ${{ failure() }}
         env:
           TITLE: ${{ inputs.title }}
           REASON: ${{ steps.task.outputs.reason || 'the run stopped early' }}
           GH_TOKEN: ${{ github.token }}
-        run: python .github/factory-agent/run.py --failed
+        run: python ../factory/src/factory_agent.py --failed

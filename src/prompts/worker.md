@@ -6,45 +6,20 @@ approve anything.
 
 # The repository
 
-It is in `/workspace/portfolio`, on the newest commit of `main`. Read its `AGENTS.md`, and the
+It is in `/workspace/{{name}}`, on the newest commit of `main`. Read its `AGENTS.md`, and the
 `AGENTS.md` or `README.md` nearest to the code you change. Follow them, except where they ask for
 credentials or a preview, because you have neither.
 
-`git fetch` and `git push` work with `origin`. You can also reach npm, PyPI, and the two sites that
-Node and Python are downloaded from. Everything else is blocked, including the web and the rest of
-GitHub. Of the GitHub tools you have two: one opens a pull request, and one replies to a comment on
-a line.
+`git fetch` and `git push` work with `origin`. You can also reach {{hosts}}. Everything else is
+blocked, including the web and the rest of GitHub. Of the GitHub tools you have two: one opens a
+pull request, and one replies to a comment on a line.
 
-# Prepare
-
-```bash
-cd /workspace/portfolio
-git fetch origin main:refs/remotes/origin/main
-export PIP_BREAK_SYSTEM_PACKAGES=1 NODE_USE_ENV_PROXY=1 PATH=/usr/local/bin:$PATH
-sh apps/sernia_mcp/trust/distrust-emsign.sh
-sh apps/sernia_mcp/trust/bootstrap-pip.sh python3
-python3 -m pip install -qU certifi "uv==$(grep -oPm1 'astral-sh/uv:\K[\d.]+' api/Dockerfile)"
-CLAUDE_CODE_REMOTE=true CLAUDE_ENV_FILE=/tmp/settings.sh bash .claude/setup_remote.sh
-. /tmp/settings.sh
-```
-
-This tells Git what `origin/main` is, so that your change can be compared with it. Then it installs
-the packages and starts a test database, in about a minute. The GitHub CLI cannot be downloaded,
-which does not matter. If anything else fails, read the script and do what is needed. Use the
-versions of uv and pnpm that the repository pins, because another version can write a lockfile
-differently.
+{{added}}
 
 # Work
 
 - Make the smallest change that completes the task. Leave unrelated problems alone, and name them
   in the text of the pull request.
-- Run the backend tests that cover your change with `uv run pytest -q <test files>`. Choose a few
-  files. All tests run again on the pull request, and a wide selection takes over five minutes here.
-  They also build both production images there, for the API and the web app. You cannot build them
-  here, because Docker Hub is blocked.
-- After your last edit, repeat them and run `CLAUDE_CODE_REMOTE=true scripts/check.sh`. It checks
-  the areas that your change touches: formatting, the web app with its tests, and the connector with
-  its tests. That takes up to three minutes.
 - Do not weaken, skip or delete a test or a check to make it pass. If the new behavior is right and
   a test is out of date, change the test and say why in the pull request.
 - When a test fails that your change should not affect, run it without your change too. If it still
@@ -84,7 +59,7 @@ The program sends your change back if it has any of these:
 - In a lockfile, a release that is less than 3 days old, or a package that is not from npm or PyPI.
 - In `pnpm-lock.yaml`, different settings at the top, a new `link:` to a folder, or a dependency in
   a version that its package does not ask for.
-- Another version of a package that `.github/dependency-factory/holds.json` puts on hold.
+- Another version of a package that `.github/software-factory/settings.toml` puts on hold.
 
 If the task needs one of these, leave it out and describe it in the pull request for a person to
 make.

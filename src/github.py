@@ -1,0 +1,184 @@
+"""What every part of the factory does with Git and GitHub, also to reach the agents or the owner."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from settings import SETTINGS, FactoryError
+
+AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
+MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
+LANDED = "Merged and deployed" if SETTINGS.deploys else "Merged"
+
+
+def run(*command: str, cwd: Path | None = None, env: dict | None = None) -> str:
+    result = subprocess.run(
+        command, cwd=cwd, env={**os.environ, **(env or {})}, text=True, capture_output=True
+    )
+    if result.returncode:
+        tail = (result.stderr.strip() or result.stdout.strip())[-1500:]
+        raise FactoryError(f"`{' '.join(command[:3])}` failed: {tail}")
+    return result.stdout.strip()
+
+
+def as_bot(token: str, *command: str) -> str:
+    """Act as one of our two GitHub Apps. CI does not count for what the workflow token does."""
+    return run(*command, env={"GH_TOKEN": token})
+
+
+def wait_for(check, minutes: int, every: int = 20):
+    """Ask until there is an answer. An error counts only if it is still there at the end."""
+    deadline, failed = time.monotonic() + minutes * 60, None
+    while time.monotonic() < deadline:
+        try:
+            if (answer := check()) is not None:
+                return answer
+            failed = None
+        except FactoryError as error:
+            failed = error
+        time.sleep(every)
+    if failed:
+        raise failed
+    return None
+
+
+def report(text: str) -> None:
+    print(text, flush=True)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a") as summary:
+            summary.write(text + "\n\n")
+
+
+# --- From a commit to production ---------------------------------------------
+
+
+def main_commit() -> str:
+    return run("git", "ls-remote", "origin", "refs/heads/main").split()[0]
+
+
+def finished_tests(repo: str, sha: str) -> dict | None:
+    """Wait for the Tests run that the pull request started on this commit, and return it."""
+    url = f"repos/{repo}/actions/workflows/tests.yml/runs?head_sha={sha}&event=pull_request"
+
+    def finished():
+        runs = json.loads(run("gh", "api", url))["workflow_runs"]
+        return runs[0] if runs and runs[0]["status"] == "completed" else None
+
+    done = wait_for(finished, minutes=45)
+    if done:
+        print(f"Tests: {done['conclusion']} {done['html_url']}", flush=True)
+    return done
+
+
+def merge(repo: str, pull: str, sha: str, subject: str, body: str, token: str) -> str:
+    """Squash the tested commit into main, and return the new commit there.
+
+    GitHub refuses it if main has moved, or if the branch has another commit by now.
+    """
+    number = pull.rsplit("/", 1)[1]
+    path = f"repos/{repo}/pulls/{number}"
+    exact = ("-f", "merge_method=squash", "-f", f"sha={sha}")
+    text = ("-f", f"commit_title={subject} (#{number})", "-f", f"commit_message={body}")
+
+    def merged():
+        found = json.loads(run("gh", "api", path))
+        if found["merged"]:  # The last try worked, and only its answer got lost.
+            return found["merge_commit_sha"]
+        put = ("gh", "api", "-X", "PUT", f"{path}/merge", *exact, *text)
+        return json.loads(as_bot(token, *put))["sha"]
+
+    return wait_for(merged, minutes=2)  # GitHub can need a moment to count finished checks.
+
+
+def deployed(repo: str, sha: str) -> str:
+    """Wait until each production service has a status for this commit. Railway sets one."""
+
+    def reported():
+        status = json.loads(run("gh", "api", f"repos/{repo}/commits/{sha}/status"))
+        states = {item["context"]: item["state"] for item in status["statuses"]}
+        if all(states.get(name) == "success" for name in SETTINGS.deploys):
+            return "succeeded"
+        if any(states.get(name) in ("failure", "error") for name in SETTINGS.deploys):
+            # Railway also reports an error here when a newer push cancels this deploy.
+            return "succeeded" if main_commit() != sha else "failed"
+        return None
+
+    return wait_for(reported, minutes=25) or "was not reported within 25 minutes"
+
+
+# --- The agents and the owner ------------------------------------------------
+
+
+def is_upgrade(title: str) -> bool:
+    """Whether a task, or its pull request, is one that `agent_task` made."""
+    return title.startswith("Upgrade `")
+
+
+def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
+    """Start the agent on the first task that it has not had this month, if it is free.
+
+    It is free when it is not running and has fewer than MAX_PULLS pull requests open. An upgrade
+    also waits for the one before it, because both would change the same lockfiles.
+    """
+    if os.environ.get("AGENT_IS_ON") != "true" or not tasks:
+        return None
+    # A stranger can give a branch in a fork any name, and a run that a pull request starts any
+    # title. So only our own branches count, and only runs that somebody started on purpose.
+    since = (datetime.now(UTC) - timedelta(days=30)).date()
+    recent = ("--workflow", AGENT, "--event", "workflow_dispatch", "--created", f">={since}")
+    fields = ("--json", "displayTitle,status", "--limit", "100")
+    runs = json.loads(run("gh", "run", "list", "--repo", repo, *recent, *fields))
+    fields = ("--json", "title,headRefName,isCrossRepository", "--limit", "100")
+    pulls = [
+        pull["title"]
+        for pull in json.loads(run("gh", "pr", "list", "--repo", repo, *fields))
+        if pull["headRefName"].startswith("factory-agent/") and not pull["isCrossRepository"]
+    ]
+    had = {entry["displayTitle"] for entry in runs}
+    upgrading = any(is_upgrade(title) for title in pulls)
+    waiting = [
+        (title, task)
+        for title, task in tasks
+        if title not in had and not (upgrading and is_upgrade(title))
+    ]
+    if not waiting or any(entry["status"] != "completed" for entry in runs):
+        return None
+    if len(pulls) >= MAX_PULLS:
+        # An alert stays open on GitHub, but nothing else keeps an error in front of the owner.
+        why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
+        if errors := [f"{title} {why}" for title, _ in waiting if not is_upgrade(title)]:
+            ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *errors)
+        return None
+    title, task = waiting[0]
+    texts = ("-f", f"title={title}", "-f", f"task={task}")
+    run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
+    return title
+
+
+def ask_for_help(repo: str, run_id: str, *reasons: str) -> None:
+    """Keep one open issue, and write each reason in it once.
+
+    GitHub sends no email about a run that another run started.
+    """
+    title = "Software factory needs help"
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    # A reason can quote a hostile lockfile, so it is short and cannot leave the code block.
+    short = [reason.replace("`", "'")[:500] for reason in reasons]
+    listed = ("--state", "open", "--author", "app/github-actions", "--search", f"{title} in:title")
+    fields = ("--json", "number,body,comments")
+    issues = json.loads(run("gh", "issue", "list", "--repo", repo, *listed, *fields))[:1]
+    known = [text["body"] for issue in issues for text in (issue, *issue["comments"])]
+    new = "\n".join(reason for reason in short if all(reason not in text for text in known))
+    if not new:
+        return
+    body = f"```text\n{new}\n```\n\n{server}/{repo}/actions/runs/{run_id}"
+    if issues:
+        run("gh", "issue", "comment", str(issues[0]["number"]), "--repo", repo, "--body", body)
+    else:
+        texts = ("--title", title, "--body", body, "--assignee", SETTINGS.owner)
+        run("gh", "issue", "create", "--repo", repo, *texts)

@@ -1,0 +1,36 @@
+name: Logfire investigate
+
+# Twice a day, gives a new error from production to the factory's agents. What they get to see:
+# https://github.com/EmilioEsposito/software-factory/blob/main/docs/logfire_investigate.md
+on:
+  schedule:
+    - cron: "0 13 * * *"
+    - cron: "30 22 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: show the tasks, but give none to the agents"
+        type: boolean
+        default: false
+
+concurrency:
+  group: logfire-investigate
+  cancel-in-progress: false
+
+permissions: {}
+
+# A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
+cache-mode: none
+
+jobs:
+  factory:
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: EmilioEsposito/software-factory/.github/workflows/logfire_investigate.yml@0000000000000000000000000000000000000000
+    with:
+      dry_run: ${{ inputs.dry_run || false }}
+    secrets:
+      LOGFIRE_GHA_TOKEN: ${{ secrets.LOGFIRE_GHA_TOKEN }}

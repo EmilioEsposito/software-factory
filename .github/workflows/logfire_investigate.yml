@@ -1,27 +1,26 @@
-name: logfire-investigate
+name: Logfire investigate
 
-# Twice a day, gives a new error from production to the factory's agents.
-# What they get to see, and why no more: .github/logfire-investigate/README.md
+# Gives a new error from production to the agents of the repository that calls this.
+# What they get to see, and why no more: docs/logfire_investigate.md
 on:
-  schedule:
-    # Times are UTC; ET equivalents assume EDT (UTC-4) and will shift by an hour during EST.
-    - cron: "0 13 * * *"   # ~09:00 ET
-    - cron: "30 22 * * *"  # ~18:30 ET (6:30pm)
-  workflow_dispatch:
+  workflow_call:
     inputs:
       dry_run:
         description: "Dry run: show the tasks, but give none to the agents"
         type: boolean
         default: false
-
-concurrency:
-  group: logfire-investigate
-  cancel-in-progress: false
+    secrets: # It comes from the caller's environment, but only if the caller also names it.
+      LOGFIRE_GHA_TOKEN:
+        required: true
 
 permissions: {}
 
 # A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
 cache-mode: none
+
+defaults:
+  run:
+    working-directory: repo # the caller's repository, with this one beside it in `factory`
 
 jobs:
   investigate:
@@ -35,19 +34,23 @@ jobs:
       issues: write # list the errors that have to wait for the owner
       pull-requests: read # see which pull requests of the agents are open
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          path: repo
           ref: refs/heads/main
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          python-version-file: .python-version
-      - name: Remove a compromised certificate authority
-        run: |
-          sudo apt-get update && sudo apt-get install -y ca-certificates
-          sudo sh apps/sernia_mcp/trust/distrust-emsign.sh
-      - run: python .github/logfire-investigate/investigate.py
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: repo/.python-version
+      - run: sh .github/software-factory/prepare.sh investigate
+      - run: python ../factory/src/logfire_investigate.py
         env:
           LOGFIRE_GHA_TOKEN: ${{ secrets.LOGFIRE_GHA_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          AGENT_IS_ON: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID != '' && !inputs.dry_run }}
+          AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' && !inputs.dry_run }}

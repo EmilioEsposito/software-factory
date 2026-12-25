@@ -1,0 +1,23 @@
+# What the software factory has to know about this repository. It needs every name below:
+# https://github.com/EmilioEsposito/software-factory/blob/main/docs/setup.md#settings
+
+owner = "octocat"
+deploys = ["production / api", "production / web"]
+
+[updates]
+python = [".", "apps/connector"]
+tested_apps = ["apps/web"]
+
+[holds]
+vite = { until = 2026-06-30, reason = "vite 9 cannot build the web app yet" }
+
+[agents]
+worker = "claude"
+reviewer = "claude"
+allowed_hosts = ["nodejs.org"]
+owner_packages = ["auth(?!or)", "jose", "jwt", "twilio"]
+
+[errors]
+project = "octocat/example"
+services = ["api"]
+folders = ["api", "apps"]

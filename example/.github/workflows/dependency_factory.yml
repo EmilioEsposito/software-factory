@@ -1,0 +1,50 @@
+name: Dependency factory
+
+# Fixes routine Dependabot alerts and merges them without a person. What it lands and how to stop it:
+# https://github.com/EmilioEsposito/software-factory/blob/main/docs/dependency_factory.md
+on:
+  schedule:
+    - cron: "37 9 * * *" # when main rarely moves
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Only these, separated by spaces, such as npm:vite (empty means all)
+        type: string
+        default: ""
+      one_at_a_time:
+        description: Test and land each package alone
+        type: boolean
+        default: false
+      min_age_days:
+        description: Minimum age of a release in days (lower it only for an active exploit)
+        type: string
+        default: "3"
+
+concurrency:
+  group: dependency-factory
+  cancel-in-progress: false
+
+permissions: {}
+
+# A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
+cache-mode: none
+
+jobs:
+  factory:
+    # The most that any of its jobs gets. Each job takes only what it needs.
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: read
+      statuses: read
+      vulnerability-alerts: read
+    uses: EmilioEsposito/software-factory/.github/workflows/dependency_factory.yml@0000000000000000000000000000000000000000
+    with:
+      packages: ${{ inputs.packages || '' }}
+      one_at_a_time: ${{ inputs.one_at_a_time || false }}
+      min_age_days: ${{ inputs.min_age_days || '3' }}
+      uv_version: "0.13.9" # the one that writes uv.lock here
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}

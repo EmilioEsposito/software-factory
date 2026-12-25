@@ -1,45 +1,34 @@
-#!/usr/bin/env python3
-"""Fix routine Dependabot alerts and land them on main without a person.
+"""Read, change and check the lockfiles: pnpm-lock.yaml and each uv.lock.
 
-The workflow runs three commands, each in a job with only the access it needs:
-
-  plan     reads the open alerts and sorts them: routine, for the agent, or for a person
-  resolve  raises version floors and regenerates the lockfiles, one package at a time
-  land     checks the result again, opens a pull request, and merges it when Tests pass
-
-Only the standard library is used, so nothing the factory updates runs inside `plan` or
-`land`. README.md beside this file has the rules and the reasons for them.
+Only the standard library is used, so nothing that the factory updates can run in a job that merges.
 """
 
 from __future__ import annotations
 
-import argparse
-import contextlib
 import functools
-import hashlib
 import json
-import os
 import re
-import subprocess
 import sys
 import time
 import tomllib
 import urllib.parse
 import urllib.request
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-HOLDS = Path(__file__).resolve().with_name("holds.json")
+from settings import SETTINGS, FactoryError
+
+# Each uv.lock, and the pyproject.toml beside it
 UV_PROJECTS = {
-    "uv.lock": "pyproject.toml",
-    "apps/sernia_mcp/uv.lock": "apps/sernia_mcp/pyproject.toml",
+    str(Path(folder, "uv.lock")): str(Path(folder, "pyproject.toml"))
+    for folder in SETTINGS.updates.python
 }
 NPM_LOCK = "pnpm-lock.yaml"
 NPM_MANIFEST = "pnpm-workspace.yaml"
 # The parts of pnpm-lock.yaml that an update may change.
 NPM_CHANGING = ("overrides:", "importers:", "packages:", "snapshots:")
+
 # Every line that pnpm writes in these sections, by indentation. Nothing else is accepted, so
 # reading the file line by line gives the same answer as pnpm's own YAML parser.
 _NAME = r"(?:'[^'\"\\:\s]+'|[\w.^~][\w./@()+=^~-]*)"
@@ -72,6 +61,7 @@ NPM_LINES = {
         6: rf"{_PACKAGE}: {_NAME}|- {_PACKAGE}",
     },
 }
+
 PYPI = {"registry": "https://pypi.org/simple"}
 UV_FILE = {"url", "hash", "size", "upload-time"}
 UV_FIELDS = {
@@ -82,24 +72,12 @@ NAMES = {
     "npm": _NPM,
     "pip": r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?",
 }
+
 LOCKS = [*UV_PROJECTS, NPM_LOCK]
 MANIFESTS = [*UV_PROJECTS.values(), NPM_MANIFEST]
 # Characters that pnpm writes as an escape, because some readers take them for a line break.
 CONTROL = re.compile("[\x00-\x09\x0b-\x1f\x7f-\xa0\u2028\u2029\ufeff]")
-# CI builds and tests this app. Nothing in CI builds the mobile app.
-TESTED_IMPORTER = "apps/web-react-router"
 MIN_AGE_DAYS = 3
-DEPLOYS = ("portfolio - fastapi", "portfolio - react-router")
-AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
-MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
-
-
-class FactoryError(Exception):
-    """A package or run that must not land, with the reason to show."""
-
-
-class MajorUpgrade(FactoryError):
-    """The fix is in another major version, so code may have to change with it."""
 
 
 # --- Versions ----------------------------------------------------------------
@@ -323,6 +301,12 @@ def npm_reachable(text: str, importer: str) -> set[tuple[str, str]]:
     return {_split_key(node) for node in seen}
 
 
+def npm_tested(text: str) -> set[tuple[str, str]]:
+    """The same for all apps that CI builds and tests."""
+    apps = SETTINGS.updates.tested_apps
+    return {package for app in apps for package in npm_reachable(text, app)}
+
+
 def npm_repointed(before: str, after: str) -> dict[str, list[str]]:
     """Packages that now load in another version somewhere, where both were locked already.
 
@@ -424,173 +408,15 @@ def raise_floors(unit: dict, files: dict[str, str]) -> dict[str, str]:
     return changed
 
 
-def unit_id(unit: dict) -> str:
-    """`npm:vite`. A name alone is not enough, because npm and PyPI share some names."""
-    return f"{unit['ecosystem']}:{unit['package']}"
-
-
-# --- Plan --------------------------------------------------------------------
-
-
-def open_alerts(repo: str) -> list[dict]:
-    query = """.[] | {
-      number, severity: .security_advisory.severity, path: .dependency.manifest_path,
-      ecosystem: .dependency.package.ecosystem, package: .dependency.package.name,
-      range: .security_vulnerability.vulnerable_version_range,
-      fix: .security_vulnerability.first_patched_version.identifier}"""
-    url = f"repos/{repo}/dependabot/alerts?state=open&per_page=100"
-    rows = run("gh", "api", "--paginate", url, "-q", query).splitlines()
-    return [json.loads(row) for row in rows]
+# --- Checks ------------------------------------------------------------------
 
 
 def held(name: str) -> str | None:
-    for package, hold in json.loads(HOLDS.read_text()).items():
-        active = date.fromisoformat(hold["until"]) > datetime.now(UTC).date()
+    for package, hold in SETTINGS.holds.items():
+        active = hold.until > datetime.now(UTC).date()
         if active and lock_name(package) == lock_name(name):
-            return f"on hold until {hold['until']}: {hold['reason']}"
+            return f"on hold until {hold.until}: {hold.reason}"
     return None
-
-
-def route(alert: dict, files: dict[str, str], tested: set, include_mobile: bool) -> list[str]:
-    """Return the release lines to fix, or raise with the reason a person is needed."""
-    if alert["path"] not in LOCKS:
-        raise FactoryError(f"{alert['path']} is not a lockfile the factory updates")
-    versions = vulnerable(alert, files)
-    if not versions:
-        return []  # Already fixed on main. GitHub closes the alert when it rescans.
-    if not alert["fix"]:
-        raise FactoryError("no fixed release yet")
-    ecosystem = alert["ecosystem"]
-    version(alert["fix"])
-    if reason := held(alert["package"]):
-        raise FactoryError(reason)
-    if ecosystem == "npm" and not include_mobile:
-        if any((alert["package"], v) not in tested for v in versions):
-            raise FactoryError("only the mobile app uses it, and CI does not build that app")
-    if any(line(ecosystem, v) != line(ecosystem, alert["fix"]) for v in versions):
-        raise MajorUpgrade(f"needs a major upgrade, {', '.join(versions)} to {alert['fix']}")
-    return sorted({line(ecosystem, v) for v in versions})
-
-
-def make_plan(alerts: list[dict], files: dict[str, str], include_mobile: bool = False) -> dict:
-    tested = npm_reachable(files[NPM_LOCK], TESTED_IMPORTER)
-    units: dict[tuple[str, str], dict] = {}
-    agent: list[dict] = []
-    person: list[dict] = []
-    for alert in sorted(alerts, key=lambda a: (a["ecosystem"], a["package"], a["number"])):
-        if alert["ecosystem"] == "pip":
-            alert = {**alert, "package": lock_name(alert["package"])}
-        try:
-            lines = route(alert, files, tested, include_mobile)
-        except FactoryError as error:
-            lane = agent if isinstance(error, MajorUpgrade) else person
-            lane.append({**alert, "reason": str(error)})
-            continue
-        if not lines:
-            continue
-        name = alert["package"]
-        unit = units.setdefault(
-            (alert["ecosystem"], name),
-            {"ecosystem": alert["ecosystem"], "package": name, "alerts": [], "targets": []},
-        )
-        unit["alerts"].append(alert)
-        for release_line in lines:
-            for target in unit["targets"]:
-                if (target["path"], target["line"]) == (alert["path"], release_line):
-                    target["fix"] = max(target["fix"], alert["fix"], key=version)
-                    break
-            else:
-                unit["targets"].append(
-                    {"path": alert["path"], "line": release_line, "fix": alert["fix"]}
-                )
-    return {"routine": list(units.values()), "agent": agent, "person": person}
-
-
-# --- The agent ---------------------------------------------------------------
-
-
-def agent_task(alerts: list[dict], why: str) -> tuple[str, str]:
-    """A title and a task for the agent, from the alerts for one package.
-
-    The agents cannot open the alerts, so the task lists their facts. It leaves out their text,
-    because strangers write that. A range cannot carry any: `in_range` has read each one to its
-    end, and it accepts only comparison signs and plain numbers.
-    """
-    package, fix = alerts[0]["package"], max((alert["fix"] for alert in alerts), key=version)
-    listed = "\n".join(
-        f"- Alert {alert['number']} ({alert['severity']}) for {alert['path']}: "
-        f"affects `{alert['range']}`, first fixed in {alert['fix']}"
-        for alert in alerts
-    )
-    return f"Upgrade `{package}` to {fix}", (
-        f"Dependabot reports a vulnerable `{package}`. These facts are copied from its alerts:\n\n"
-        f"{listed}\n\n"
-        f"The first release with every fix is {fix}. {why}\n\n"
-        f"Move it to {fix} or later everywhere in those lockfiles, together with any package "
-        "that holds it back, and change the code that the new version breaks. The version "
-        "floors are `overrides` in pnpm-workspace.yaml for npm, and `constraint-dependencies` "
-        "in the pyproject.toml beside each uv.lock for Python."
-    )
-
-
-def agent_tasks(alerts: list[dict]) -> list[tuple[str, str]]:
-    """One task for each package that needs a major upgrade, the most severe first."""
-    packages = defaultdict(list)
-    for alert in sorted(
-        alerts, key=lambda a: ("critical", "high", "medium", "low").index(a["severity"])
-    ):
-        packages[alert["ecosystem"], alert["package"]].append(alert)
-    why = "That is a new major version, so read what it changed."
-    return [agent_task(found, why) for found in packages.values()]
-
-
-def is_upgrade(title: str) -> bool:
-    """Whether a task, or its pull request, is one that `agent_task` made."""
-    return title.startswith("Upgrade `")
-
-
-def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
-    """Start the agent on the first task that it has not had this month, if it is free.
-
-    It is free when it is not running and has fewer than MAX_PULLS pull requests open. An upgrade
-    also waits for the one before it, because both would change the same lockfiles.
-    """
-    if os.environ.get("AGENT_IS_ON") != "true" or not tasks:
-        return None
-    # A stranger can give a branch in a fork any name, and a run that a pull request starts any
-    # title. So only our own branches count, and only runs that somebody started on purpose.
-    since = (datetime.now(UTC) - timedelta(days=30)).date()
-    recent = ("--workflow", AGENT, "--event", "workflow_dispatch", "--created", f">={since}")
-    fields = ("--json", "displayTitle,status", "--limit", "100")
-    runs = json.loads(run("gh", "run", "list", "--repo", repo, *recent, *fields))
-    fields = ("--json", "title,headRefName,isCrossRepository", "--limit", "100")
-    pulls = [
-        pull["title"]
-        for pull in json.loads(run("gh", "pr", "list", "--repo", repo, *fields))
-        if pull["headRefName"].startswith("factory-agent/") and not pull["isCrossRepository"]
-    ]
-    had = {entry["displayTitle"] for entry in runs}
-    upgrading = any(is_upgrade(title) for title in pulls)
-    waiting = [
-        (title, task)
-        for title, task in tasks
-        if title not in had and not (upgrading and is_upgrade(title))
-    ]
-    if not waiting or any(entry["status"] != "completed" for entry in runs):
-        return None
-    if len(pulls) >= MAX_PULLS:
-        # An alert stays open on GitHub, but nothing else keeps an error in front of the owner.
-        why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
-        if errors := [f"{title} {why}" for title, _ in waiting if not is_upgrade(title)]:
-            ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *errors)
-        return None
-    title, task = waiting[0]
-    texts = ("-f", f"title={title}", "-f", f"task={task}")
-    run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
-    return title
-
-
-# --- Checks ------------------------------------------------------------------
 
 
 @functools.cache
@@ -884,410 +710,3 @@ def too_new(published: dict[tuple[str, str], str], min_age_days: int) -> list[st
         for (name, release), when in sorted(published.items())
         if datetime.fromisoformat(when) > cutoff
     ]
-
-
-def problems(
-    units: list[dict], before: dict[str, str], after: dict[str, str], min_age_days: int
-) -> list[str]:
-    """Reasons that a set of regenerated lockfiles must not land."""
-    found = []
-    for path in LOCKS:
-        if before[path] == after[path]:
-            continue
-        ecosystem, check = ("npm", check_npm) if path == NPM_LOCK else ("pip", check_uv)
-        published = check(before[path], after[path])
-        old, new = locked(path, before[path]), locked(path, after[path])
-        lines: dict = defaultdict(lambda: defaultdict(lambda: (set(), set())))
-        for index, packages in enumerate((old, new)):
-            for name, release in packages:
-                lines[name][line(ecosystem, release)][index].add(release)
-        known = {name for name, _ in old}
-        for name in sorted({name for name, _ in new ^ old}):
-            if reason := held(name):
-                found.append(f"{path} moves {name}, which is {reason}")
-            for release_line, (was, now) in lines[name].items():
-                if now and name not in known:
-                    found.append(f"{path} adds a new dependency, {name} {', '.join(now)}")
-                elif now and not was:
-                    found.append(f"{path} moves {name} to a new major version, {release_line}")
-                elif now and any(
-                    pick(map(order, now)) < pick(map(order, was)) for pick in (min, max)
-                ):
-                    found.append(f"{path} moves {name} back to an older version")
-        found += too_new(published, min_age_days)
-    for unit in units:
-        for alert in unit["alerts"]:
-            if left := vulnerable(alert, after):
-                found.append(f"{alert['path']} still locks {unit['package']} {', '.join(left)}")
-    return found
-
-
-# --- Commands ----------------------------------------------------------------
-
-
-def run(*command: str, cwd: Path = ROOT, env: dict | None = None) -> str:
-    result = subprocess.run(
-        command, cwd=cwd, env={**os.environ, **(env or {})}, text=True, capture_output=True
-    )
-    if result.returncode:
-        tail = (result.stderr.strip() or result.stdout.strip())[-1500:]
-        raise FactoryError(f"`{' '.join(command[:3])}` failed: {tail}")
-    return result.stdout.strip()
-
-
-def read_files(root: Path = ROOT) -> dict[str, str]:
-    return {path: (root / path).read_text() for path in [*LOCKS, *MANIFESTS]}
-
-
-def write_files(files: dict[str, str]) -> None:
-    for path, text in files.items():
-        (ROOT / path).write_text(text)
-
-
-def regenerate(unit: dict, min_age_days: int) -> None:
-    if unit["ecosystem"] == "npm":
-        age = str(min_age_days * 24 * 60)
-        run(
-            *("pnpm", "install", "--lockfile-only", "--ignore-scripts"),
-            env={"PNPM_CONFIG_MINIMUM_RELEASE_AGE": age, "CI": "1"},
-        )
-        return
-    for target in unit["targets"]:
-        # The first fixed release is the smallest change and the one that has aged longest.
-        pin = f"{unit['package']}=={target['fix']}"
-        run("uv", "lock", "--upgrade-package", pin, cwd=(ROOT / target["path"]).parent)
-
-
-def resolve(plan: dict, min_age_days: int) -> dict:
-    """Update one package at a time, so a package that cannot move never blocks the rest."""
-    result: dict = {"accepted": [], "refused": []}
-    for unit in plan["routine"]:
-        name, before = unit_id(unit), read_files()
-        try:
-            write_files(raise_floors(unit, before))
-            regenerate(unit, min_age_days)
-            reasons = problems([unit], before, read_files(), min_age_days)
-        except Exception as error:  # Registry data can be in any form.
-            reasons = [str(error) or type(error).__name__]
-        if reasons:
-            write_files(before)
-            waiting = all(
-                reason.endswith("days old") or "NO_MATURE_MATCHING_VERSION" in reason
-                for reason in reasons
-            )
-            result["refused"].append(
-                {"package": name, "reason": "; ".join(reasons), "waiting": waiting}
-            )
-        else:
-            result["accepted"].append(name)
-        print(f"{name}: {'; '.join(reasons) or 'updated'}", flush=True)
-    return result
-
-
-def changes(units: list[dict], before: dict[str, str], after: dict[str, str]) -> str:
-    rows = []
-    for unit in units:
-        moved = {}
-        for path in dict.fromkeys(target["path"] for target in unit["targets"]):
-            old, new = (
-                {v for n, v in locked(path, files[path]) if n == unit["package"]}
-                for files in (before, after)
-            )
-            moved[f"{', '.join(sorted(old - new))} to {', '.join(sorted(new - old))}"] = None
-        numbers = ", ".join(str(alert["number"]) for alert in unit["alerts"])
-        rows.append(f"- `{unit['package']}`: {'; '.join(moved)} (Dependabot alerts {numbers})")
-    return "\n".join(rows)
-
-
-def wait_for(check, minutes: int, every: int = 20):
-    """Ask until there is an answer. An error counts only if it is still there at the end."""
-    deadline, failed = time.monotonic() + minutes * 60, None
-    while time.monotonic() < deadline:
-        try:
-            if (answer := check()) is not None:
-                return answer
-            failed = None
-        except FactoryError as error:
-            failed = error
-        time.sleep(every)
-    if failed:
-        raise failed
-    return None
-
-
-def main_commit() -> str:
-    return run("git", "ls-remote", "origin", "refs/heads/main").split()[0]
-
-
-def stuck(plan: dict, update: Path) -> list[str]:
-    """Packages the resolve job refused for a reason that waiting will not fix."""
-    try:
-        refused = json.loads((update / "result.json").read_text())["refused"]
-    except OSError, ValueError:
-        return []
-    names = {entry["package"] for entry in refused if not entry["waiting"]}
-    return [unit_id(unit) for unit in plan["routine"] if unit_id(unit) in names]
-
-
-def as_bot(token: str, *command: str) -> str:
-    """Act as one of our two GitHub Apps. CI does not count for what the workflow token does."""
-    return run(*command, env={"GH_TOKEN": token})
-
-
-def finished_tests(repo: str, sha: str) -> dict | None:
-    """Wait for the Tests run that the pull request started on this commit, and return it."""
-    url = f"repos/{repo}/actions/workflows/tests.yml/runs?head_sha={sha}&event=pull_request"
-
-    def finished():
-        runs = json.loads(run("gh", "api", url))["workflow_runs"]
-        return runs[0] if runs and runs[0]["status"] == "completed" else None
-
-    done = wait_for(finished, minutes=45)
-    if done:
-        print(f"Tests: {done['conclusion']} {done['html_url']}", flush=True)
-    return done
-
-
-def merge(repo: str, pull: str, sha: str, subject: str, body: str, token: str) -> str:
-    """Squash the tested commit into main, and return the new commit there.
-
-    GitHub refuses it if main has moved, or if the branch has another commit by now.
-    """
-    number = pull.rsplit("/", 1)[1]
-    path = f"repos/{repo}/pulls/{number}"
-    exact = ("-f", "merge_method=squash", "-f", f"sha={sha}")
-    text = ("-f", f"commit_title={subject} (#{number})", "-f", f"commit_message={body}")
-
-    def merged():
-        found = json.loads(run("gh", "api", path))
-        if found["merged"]:  # The last try worked, and only its answer got lost.
-            return found["merge_commit_sha"]
-        put = ("gh", "api", "-X", "PUT", f"{path}/merge", *exact, *text)
-        return json.loads(as_bot(token, *put))["sha"]
-
-    return wait_for(merged, minutes=2)  # GitHub can need a moment to count finished checks.
-
-
-def deployed(repo: str, sha: str) -> str:
-    """Wait for Railway to report on both production services."""
-
-    def reported():
-        status = json.loads(run("gh", "api", f"repos/{repo}/commits/{sha}/status"))
-        states = {item["context"]: item["state"] for item in status["statuses"]}
-        if all(states.get(name) == "success" for name in DEPLOYS):
-            return "succeeded"
-        if any(states.get(name) in ("failure", "error") for name in DEPLOYS):
-            # Railway also reports an error here when a newer push cancels this deploy.
-            return "succeeded" if main_commit() != sha else "failed"
-        return None
-
-    return wait_for(reported, minutes=25) or "was not reported within 25 minutes"
-
-
-def start_run(repo: str, packages: list[str], min_age_days: int) -> None:
-    inputs = {
-        "packages": " ".join(packages),
-        "one_at_a_time": "true",
-        "min_age_days": min_age_days,
-    }
-    fields = [part for key, value in inputs.items() for part in ("-f", f"{key}={value}")]
-    run("gh", "workflow", "run", "dependency_factory.yml", "--repo", repo, "--ref", "main", *fields)
-
-
-def ask_for_help(repo: str, run_id: str, *reasons: str) -> None:
-    """Keep one open issue, and write each reason in it once.
-
-    GitHub sends no email about a run that another run started.
-    """
-    title = "Software factory needs help"
-    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    # A reason can quote a hostile lockfile, so it is short and cannot leave the code block.
-    short = [reason.replace("`", "'")[:500] for reason in reasons]
-    listed = ("--state", "open", "--author", "app/github-actions", "--search", f"{title} in:title")
-    fields = ("--json", "number,body,comments")
-    issues = json.loads(run("gh", "issue", "list", "--repo", repo, *listed, *fields))[:1]
-    known = [text["body"] for issue in issues for text in (issue, *issue["comments"])]
-    new = "\n".join(reason for reason in short if all(reason not in text for text in known))
-    if not new:
-        return
-    body = f"```text\n{new}\n```\n\n{server}/{repo}/actions/runs/{run_id}"
-    if issues:
-        run("gh", "issue", "comment", str(issues[0]["number"]), "--repo", repo, "--body", body)
-    else:
-        owner = repo.split("/")[0]
-        texts = ("--title", title, "--body", body, "--assignee", owner)
-        run("gh", "issue", "create", "--repo", repo, *texts)
-
-
-def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) -> str:
-    """Merge the update once Tests pass. Returns the line to report, or raises to ask for help."""
-    if not (update / "result.json").exists():
-        raise FactoryError("the resolve job did not finish")
-    accepted = set(json.loads((update / "result.json").read_text())["accepted"])
-    units = [unit for unit in plan["routine"] if unit_id(unit) in accepted]
-    if not units:
-        return "Nothing to land."
-
-    # Package managers ran in the resolve job. Take only lockfiles from it, write the floors
-    # again here, and repeat every check before anything can reach main.
-    before, offered = read_files(), read_files(update)
-    after = {**before, **{path: offered[path] for path in LOCKS}}
-    for unit in units:
-        after.update(raise_floors(unit, after))
-    if any(after[path] != offered[path] for path in MANIFESTS):
-        raise FactoryError("the resolve job changed more than the version floors")
-    if reasons := problems(units, before, after, min_age_days):
-        raise FactoryError("; ".join(reasons))
-    write_files(after)
-
-    names = [unit_id(unit) for unit in units]
-    count = sum(len(unit["alerts"]) for unit in units)
-    # Backticks, because GitHub reads a scoped name such as @hono/x as a person to notify.
-    listed = [f"`{unit['package']}`" for unit in units[:3]]
-    listed += [f"{len(units) - 3} more"] if len(units) > 3 else []
-    subject = f"Fix {count} dependency alert{'s' if count > 1 else ''}: {', '.join(listed)}"
-    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    body = f"{changes(units, before, after)}\n\n{server}/{repo}/actions/runs/{run_id}"
-    moved = "main moved during this run. The next run starts from the new main."
-    base = run("git", "rev-parse", "HEAD")
-    if main_commit() != base:
-        return moved
-    run("git", "add", "--", *LOCKS, *MANIFESTS)
-    run("git", "commit", "-m", subject, "-m", body)
-    sha = run("git", "rev-parse", "HEAD")
-    branch = f"dependency-factory/{run_id}"
-    run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
-    worker, reviewer = os.environ["WORKER_TOKEN"], os.environ["REVIEWER_TOKEN"]
-    try:
-        to_main = ("--repo", repo, "--base", "main", "--head", branch)
-        pull = as_bot(worker, "gh", "pr", "create", *to_main, "--title", subject, "--body", body)
-        tests = finished_tests(repo, sha)
-        if not tests or tests["conclusion"] != "success":
-            if len(names) > 1:
-                start_run(repo, names, min_age_days)
-                return f"Tests failed for the group in {pull}. Trying each package alone."
-            why = "The update alone fails the tests, so code has to change with it."
-            if ask_agent(repo, [agent_task(units[0]["alerts"], why)]):
-                return f"Tests failed with the {names[0]} update in {pull}. The agent has it now."
-            raise FactoryError(f"tests failed with the {names[0]} update")
-        # `main` needs an approval from somebody who did not push the change.
-        reviews = f"repos/{repo}/pulls/{pull.rsplit('/', 1)[1]}/reviews"
-        rules = f"{server}/{repo}/tree/main/.github/dependency-factory#what-it-lands"
-        passed = (
-            f"No AI model read this. The update follows [the rules]({rules}) and passed the tests."
-        )
-        approval = ("-f", "event=APPROVE", "-f", f"commit_id={sha}", "-f", f"body={passed}")
-        as_bot(reviewer, "gh", "api", reviews, *approval)
-        try:
-            landed = merge(repo, pull, sha, subject, body, reviewer)
-        except FactoryError:
-            if main_commit() != base:
-                return moved
-            raise
-    finally:
-        # Deleting the branch closes a pull request that did not merge. A leftover branch is
-        # harmless, so a failure here must not hide what happened above.
-        with contextlib.suppress(FactoryError):
-            run("git", "push", "origin", "--delete", f"refs/heads/{branch}")
-    if (state := deployed(repo, landed)) != "succeeded":
-        raise FactoryError(f"merged {pull}, but the production deploy {state}")
-    return f"Merged and deployed {pull}\n\n{changes(units, before, after)}"
-
-
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def report(text: str) -> None:
-    print(text, flush=True)
-    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(path, "a") as summary:
-            summary.write(text + "\n\n")
-
-
-def report_plan(plan: dict) -> None:
-    routine = [
-        f"- {unit_id(unit)}: {len(unit['alerts'])} alert(s), fixed in "
-        + ", ".join(dict.fromkeys(target["fix"] for target in unit["targets"]))
-        for unit in plan["routine"]
-    ]
-    report("### Routine\n" + ("\n".join(routine) or "None."))
-    for title, lane in (("Needs a major upgrade", "agent"), ("Needs a person", "person")):
-        reasons = dict.fromkeys(f"- {a['package']}: {a['reason']}" for a in plan[lane])
-        report(f"### {title}\n" + ("\n".join(reasons) or "None."))
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["plan", "resolve", "land"])
-    parser.add_argument("--work", type=Path, required=True, help="folder shared by the commands")
-    parser.add_argument("--packages", default="", help="only these, separated by spaces")
-    parser.add_argument("--one-at-a-time", action="store_true", help="only the first package")
-    parser.add_argument("--include-mobile", action="store_true", help="for a person's own run")
-    parser.add_argument("--min-age-days", type=int, default=MIN_AGE_DAYS)
-    args = parser.parse_args()
-    repo = os.environ.get("GITHUB_REPOSITORY", "EmilioEsposito/portfolio")
-    plan_file = args.work / "plan.json"
-    args.work.mkdir(parents=True, exist_ok=True)
-
-    if args.command == "plan":
-        plan = make_plan(open_alerts(repo), read_files(), args.include_mobile)
-        if typed := args.packages.split():
-            # On npm, `web.tool` and `web-tool` are two packages. On PyPI they are one.
-            wanted = {"npm": {*typed}, "pip": {lock_name(name) for name in typed}}
-            plan["routine"] = [
-                unit
-                for unit in plan["routine"]
-                if wanted[unit["ecosystem"]] & {unit_id(unit), unit["package"]}
-            ]
-        if args.one_at_a_time:
-            plan["later"] = [unit_id(unit) for unit in plan["routine"][1:]]
-            plan["routine"] = plan["routine"][:1]
-        plan_file.write_text(json.dumps(plan, indent=1))
-        report_plan(plan)
-        # On a day with nothing routine, one of the major upgrades goes to the agent.
-        if not plan["routine"] and not args.packages:
-            if title := ask_agent(repo, agent_tasks(plan["agent"])):
-                report(f"Asked the agent for: {title}")
-        if path := os.environ.get("GITHUB_OUTPUT"):
-            with open(path, "a") as output:
-                output.write(f"routine={len(plan['routine'])}\n")
-                output.write(f"commit={run('git', 'rev-parse', 'HEAD')}\n")
-                output.write(f"plan_sha256={digest(plan_file)}\n")
-        return 0
-
-    plan = json.loads(plan_file.read_text())
-    update = args.work / "update"
-    if args.command == "resolve":
-        result = resolve(plan, args.min_age_days)
-        for path, text in read_files().items():
-            (update / path).parent.mkdir(parents=True, exist_ok=True)
-            (update / path).write_text(text)
-        (update / "result.json").write_text(json.dumps(result))
-        refused = [f"- {r['package']}: {r['reason']}" for r in result["refused"]]
-        report("### Not updated this time\n" + ("\n".join(refused) or "None."))
-        return 0
-
-    run_id = os.environ["GITHUB_RUN_ID"]
-    # The resolve job could have replaced this artifact, so match it to the plan job's output.
-    if digest(plan_file) != os.environ["PLAN_SHA256"]:
-        ask_for_help(repo, run_id, "the plan changed after it was made")
-        return 1
-    failed = ""
-    try:
-        report(land(plan, update, repo, run_id, args.min_age_days))
-    except Exception as error:  # Nobody watches these runs, so any failure must be reported.
-        # On one line, so that text from a lockfile cannot start a line of the job's log.
-        failed = " ".join(str(error).split()) or type(error).__name__
-        report(f"**Stopped:** {failed}")
-        ask_for_help(repo, run_id, failed)
-    finally:
-        if later := plan.get("later"):
-            start_run(repo, later, args.min_age_days)
-    if names := stuck(plan, update):
-        ask_for_help(repo, run_id, f"could not update {', '.join(names)}")
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

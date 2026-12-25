@@ -1,8 +1,11 @@
-"""The two AI agents: what each one is, where it runs, and who it is on GitHub.
+"""Run an agent as a Claude Managed Agent.
 
-Both are Claude Managed Agents. Anthropic runs the model and gives each session a container of its
-own. Neither the model nor the code in that container is given a GitHub token. Anthropic keeps the
-tokens outside and adds them to what leaves: one to `git push`, one to the calls of GitHub's tools.
+Anthropic runs the model and gives each session a container of its own. Neither the model nor the
+code in that container is given a GitHub token. Anthropic keeps the tokens outside and adds them to
+what leaves: one to `git push`, one to the calls of GitHub's tools.
+
+Another platform needs a module like this one, with a class `Agent` that has the same methods. It
+goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
 """
 
 from __future__ import annotations
@@ -12,9 +15,10 @@ import math
 import os
 import time
 import urllib.request
-from pathlib import Path
 
-import factory  # the GitHub helpers that both lanes use
+import github
+from agents import DONE, Bot, instructions
+from settings import SETTINGS
 
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
 GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
@@ -26,12 +30,28 @@ def allow(policy: str, *names: str) -> list[dict]:
     ]
 
 
-def definition(name: str, prompt: str, *on_github: str) -> dict:
+# What each agent is called at Anthropic, and the GitHub tools that it has
+AGENTS = {
+    "worker": (
+        "software-factory",
+        "create_pull_request",
+        "add_reply_to_pull_request_comment",
+    ),
+    "reviewer": (
+        "software-factory-reviewer",
+        "pull_request_review_write",
+        "add_comment_to_pending_review",
+    ),
+}
+
+
+def definition(kind: str, repo: str) -> dict:
     """An agent as Anthropic stores it. The two differ in their prompt and their GitHub tools."""
+    name, *on_github = AGENTS[kind]
     return {
         "name": name,
         "model": {"id": "claude-opus-5-6", "effort": "medium"},
-        "system": Path(__file__).with_name("prompts").joinpath(prompt).read_text(),
+        "system": instructions(kind, repo),
         "mcp_servers": [GITHUB_TOOLS],
         "tools": [
             {
@@ -55,20 +75,6 @@ def definition(name: str, prompt: str, *on_github: str) -> dict:
     }
 
 
-AGENTS = {
-    "worker": definition(
-        "software-factory",
-        "worker.md",
-        "create_pull_request",
-        "add_reply_to_pull_request_comment",
-    ),
-    "reviewer": definition(
-        "software-factory-reviewer",
-        "reviewer.md",
-        "pull_request_review_write",
-        "add_comment_to_pending_review",
-    ),
-}
 ENVIRONMENT = {
     "name": "software-factory",
     "config": {
@@ -80,51 +86,11 @@ ENVIRONMENT = {
                 "registry.npmjs.org",
                 "pypi.org",
                 "files.pythonhosted.org",
-                # The container has older versions of Node and Python than the repository needs.
-                "nodejs.org",
-                "releases.astral.sh",  # uv gets Python here
+                *SETTINGS.agents.allowed_hosts,
             ],
         },
     },
 }
-
-
-class Bot:
-    """One of our two GitHub Apps. Its key stays here, and only tokens that last an hour leave."""
-
-    def __init__(self, repo: str, client_id: str, key: str):
-        self.repo, self.client_id, self.key = repo, client_id, key
-        installation = self.ask(f"repos/{repo}/installation")
-        self.name = f"{installation['app_slug']}[bot]"
-        self.tokens = f"app/installations/{installation['id']}/access_tokens"
-
-    def token(self, **permissions: str) -> str:
-        """A token for this repository, with these permissions or else with all that the App has."""
-        body = {"repositories": [self.repo.split("/")[1]]}
-        if permissions:
-            body["permissions"] = permissions
-        token = self.ask(self.tokens, body)["token"]
-        print(f"::add-mask::{token}", flush=True)  # so that no log can show it
-        return token
-
-    def ask(self, path: str, body: dict | None = None) -> dict:
-        import jwt
-
-        def answer():
-            now = int(time.time())
-            proof = {"iss": self.client_id, "iat": now - 60, "exp": now + 540}
-            request = urllib.request.Request(
-                f"https://api.github.com/{path}",
-                data=json.dumps(body).encode() if body else None,
-                headers={"Authorization": f"Bearer {jwt.encode(proof, self.key, 'RS256')}"},
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    return json.load(response)
-            except OSError as error:
-                raise factory.FactoryError(f"GitHub gave the bot no token: {error}") from error
-
-        return factory.wait_for(answer, minutes=2)
 
 
 def sign_in():
@@ -168,8 +134,9 @@ def budget(cents: int) -> dict:
 class Agent:
     """The worker or a reviewer, at work in its container."""
 
-    def __init__(self, client, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
-        self.client, self.kind, self.bot, self.last_stop = client, kind, bot, None
+    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
+        self.kind, self.bot, self.last_stop = kind, bot, None
+        self.client = client = sign_in()
         for_git, for_tools = self.new_tokens()
         self.vault = client.beta.vaults.create(display_name=title[:200]).id
         access = {"type": "static_bearer", "mcp_server_url": GITHUB_TOOLS["url"]}
@@ -184,7 +151,7 @@ class Agent:
         if for_git:
             repository["authorization_token"] = for_git
         self.id = client.beta.sessions.create(
-            agent=sync(client.beta.agents, AGENTS[kind]).id,
+            agent=sync(client.beta.agents, definition(kind, bot.repo)).id,
             environment_id=sync(client.beta.environments, ENVIRONMENT).id,
             title=title,
             resources=[repository],
@@ -194,7 +161,7 @@ class Agent:
         ).id
         workspace = f"workspaces/{os.environ['ANTHROPIC_WORKSPACE_ID']}"
         link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
-        factory.report(f"The {kind} is at work: {link}")
+        github.report(f"The {kind} is at work: {link}")
 
     def new_tokens(self) -> tuple[str | None, str]:
         """One for `git push` and one for GitHub's tools."""
@@ -217,9 +184,9 @@ class Agent:
         return self.finish()
 
     def finish(self) -> str:
-        """Wait until the agent stops, and return why it did."""
+        """Wait until the agent stops, and return DONE or why it stopped early."""
         stopped = self.wait()
-        factory.report(f"The {self.kind} stopped: {stopped}. Cost: ${self.cents() / 100:.2f}")
+        github.report(f"The {self.kind} stopped: {stopped}. Cost: ${self.cents() / 100:.2f}")
         return stopped
 
     def wait(self) -> str:
@@ -234,6 +201,8 @@ class Agent:
             self.last_stop = last.id
             if last.type == "session.status_terminated":
                 return "terminated"
+            if last.stop_reason.type == "end_turn":
+                return DONE
             if last.stop_reason.type != "requires_action":
                 return last.stop_reason.type
             # The agent asks before a call that Anthropic could not judge. Nobody can say yes here.

@@ -1,0 +1,71 @@
+# Software factory
+
+It fixes security alerts and production errors in my repositories. A script does the routine
+updates. For everything else, one AI agent writes the change and a second one reviews it. Two GitHub
+bots open, approve and merge the pull requests.
+
+[This page](https://eesposito.com/systems/software-factory) explains the design with pictures.
+
+| Part | Starts | What it does | Who reviews the change |
+| --- | --- | --- | --- |
+| [Dependency factory](docs/dependency_factory.md) | Every day, on open Dependabot alerts | Raises the version, checks each package against npm or PyPI, and merges when the tests pass. No AI is involved | Nobody. Fixed rules and the tests decide |
+| [Factory agent](docs/factory_agent.md) | On a task, from the other two or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
+| [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent one error, as facts without its text | The same |
+
+## How a repository uses it
+
+The code is here. A repository has its settings, and three short workflows that call the ones here:
+
+```text
+your repository
+└── .github
+    ├── CODEOWNERS                    which files the bots may change without you
+    ├── software-factory
+    │   ├── settings.toml             what the factory has to know about the repository
+    │   ├── worker.md                 how the worker prepares its container and runs the tests
+    │   ├── reviewer.md               what those tests cover
+    │   └── prepare.sh                what a job needs before it installs packages
+    └── workflows
+        ├── dependency_factory.yml    when it runs, and with which version of the factory
+        ├── factory_agent.yml
+        └── logfire_investigate.yml
+```
+
+[example](example) has all of these files, and [the setup guide](docs/setup.md) has the steps.
+
+Only the code is shared. Each repository has its own bots, keys, rules and Claude workspace with a
+monthly limit, so a mistake in one repository cannot spend the money or use the bots of another.
+
+Each workflow names one exact commit of this repository. A change here reaches a repository only
+when somebody changes that commit there, and reverting that one line brings back the version before
+it.
+
+## What is where
+
+| Folder | What is in it |
+| --- | --- |
+| [src](src) | The programs, one for each part, and the prompts of the two agents |
+| [.github/workflows](.github/workflows) | The jobs of each part, with what each job may do |
+| [example](example) | What a repository adds. The tests run in there |
+| [docs](docs) | The setup, and a guide for each part |
+| [tests](tests) | They need no network and no keys |
+
+| File in `src` | What it does |
+| --- | --- |
+| [dependency_factory.py](src/dependency_factory.py) | Picks the routine updates, makes them and merges them |
+| [factory_agent.py](src/factory_agent.py) | Takes one task from its first message to the merge |
+| [logfire_investigate.py](src/logfire_investigate.py) | Finds the next error for the agent |
+| [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
+| [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
+| [agents.py](src/agents.py), [claude.py](src/claude.py) | What an agent is on any platform, and on Claude Managed Agents |
+| [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
+
+## Working on it
+
+```bash
+uv run pytest -n auto
+uv run ruff check
+uv run ruff format --check
+```
+
+[AGENTS.md](AGENTS.md) has the rules for a change.

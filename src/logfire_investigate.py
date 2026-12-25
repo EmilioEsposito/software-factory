@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Give a new error from production to the factory's agents. README.md beside this file says more.
+"""Give a new error from production to the factory's agents. docs/logfire_investigate.md says more.
 
 The text of an error can hold somebody's private data, or words that a stranger wrote to steer an
-AI. The agents can push to this repository, and it is public. So this program asks Logfire only for
+AI. The agents can push to the repository, which can be public. So this program asks Logfire only for
 facts, such as the type of an error and the line of code where it happened.
 """
 
@@ -12,18 +12,18 @@ import json
 import os
 import re
 import subprocess
-import sys
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.with_name("dependency-factory")))
-import factory  # the GitHub helpers that every lane uses
+import github
+from settings import SETTINGS, FactoryError
 
 LOGFIRE = "https://logfire-us.pydantic.dev"
-TRACE = LOGFIRE + "/espo412/portfolio?q=trace_id%3D%27{}%27"
+TRACE = f"{LOGFIRE}/{SETTINGS.errors.project}?q=trace_id%3D%27{{}}%27"
 DAYS = 7  # how long an error can wait for its turn, because each run gives the agents only one
+OURS = "|".join(SETTINGS.errors.folders)
+SERVICES = ", ".join(f"'{name}'" for name in SETTINGS.errors.services)
 
 # One row for each kind of error, with what surrounds it: a tool, a route or a scheduled job.
 # `refused` is the argument that a tool did not accept and the kind of problem, without the value.
@@ -33,7 +33,7 @@ DAYS = 7  # how long an error can wait for its turn, because each run gives the 
 # first line without an indent. Trace IDs start with the time, so the highest one is the newest, and
 # `commit` is what production ran then: it stands behind the 32 characters of that ID.
 # The error that began first comes first, because one that never stops would else always be last.
-SQL = r"""
+SQL = rf"""
 WITH facts AS (
   SELECT
     trace_id, span_id, parent_span_id, end_timestamp, duration, level, service_version,
@@ -51,14 +51,14 @@ WITH facts AS (
     coalesce(
       regexp_match(
         exception_stacktrace,
-        '(?s).*\n[ |]+File "/app/((?:api|apps)/[^"]+)", line (\d+), in (\w+)'
+        '(?s).*\n[ |]+File "/app/((?:{OURS})/[^"]+)", line (\d+), in (\w+)'
       ),
       regexp_match(
         concat_ws(
           ' ',
           attributes->>'code.filepath', attributes->>'code.lineno', attributes->>'code.function'
         ),
-        '^(?:/app/)?((?:api|apps)/\S+) (\d+) (?:\S*\.)?(\w+)$'
+        '^(?:/app/)?((?:{OURS})/\S+) (\d+) (?:\S*\.)?(\w+)$'
       ),
       regexp_match(
         exception_stacktrace,
@@ -83,7 +83,7 @@ SELECT
   max(e.trace_id) AS trace,
   substr(max(concat(e.trace_id, e.service_version)), 33) AS commit
 FROM facts e LEFT JOIN facts p ON p.trace_id = e.trace_id AND p.span_id = e.parent_span_id
-WHERE e.service_name = 'fastapi' AND e.deployment_environment = 'production'
+WHERE e.service_name IN ({SERVICES}) AND e.deployment_environment = 'production'
   AND (e.level >= 17 OR e.issue)
 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
 ORDER BY min(e.end_timestamp)
@@ -100,7 +100,7 @@ FACTS = {
     "problem": r"extra_forbidden|unexpected_keyword_argument|missing|[a-z]{1,9}_(type|parsing|error)",
     "route": r"/api/[\w/{}-]+",
     "job": r"[\w.]+:[\w.]+",
-    "place": r"((api|apps)/[\w/-]+|\.venv/[\w./-]+)\.py:\d+ in \w+",
+    "place": rf"(({OURS})/[\w/-]+|\.venv/[\w./-]+)\.py:\d+ in \w+",
     "times": r"\d+",
     "seconds": r"\d+(\.\d+)?",
     "last": r"[\dT:.Z+-]+",
@@ -167,15 +167,15 @@ def ask_logfire() -> list[dict]:
         except (OSError, ValueError, KeyError) as error:
             # The answer itself stays out of the log, which is public.
             what = getattr(error, "code", type(error).__name__)
-            raise factory.FactoryError(f"Logfire did not answer: {what}") from None
+            raise FactoryError(f"Logfire did not answer: {what}") from None
 
-    return factory.wait_for(rows, minutes=3)
+    return github.wait_for(rows, minutes=3)
 
 
 def in_our_code(words: str, files: str = "*.py") -> bool:
     """Tests do not count, because they hold made-up names."""
     search = ["git", "grep", "-qwF", "-e", words, "--", files, ":!*/tests/*"]
-    return subprocess.run(search, cwd=factory.ROOT).returncode == 0
+    return subprocess.run(search).returncode == 0
 
 
 def function_of(place: str) -> str:
@@ -255,7 +255,7 @@ class Earlier:
         self.repo = repo
         since = (datetime.now(UTC) - timedelta(days=30)).date()
         asked = f"event=workflow_dispatch&created=%3E%3D{since}&per_page=100"
-        path = f"actions/workflows/{factory.AGENT}/runs?{asked}"
+        path = f"actions/workflows/{github.AGENT}/runs?{asked}"
         self.runs = self.read(path)["workflow_runs"]  # the newest first
         path = "pulls?state=all&sort=created&direction=desc&per_page=100&page="
         pulls = [pull for page in (1, 2, 3) for pull in self.read(f"{path}{page}")]
@@ -266,7 +266,7 @@ class Earlier:
     def read(self, path: str):
         """Read from GitHub's API, and survive a moment without it."""
         command = ("gh", "api", f"repos/{self.repo}/{path}")
-        return factory.wait_for(lambda: json.loads(factory.run(*command)), minutes=2)
+        return github.wait_for(lambda: json.loads(github.run(*command)), minutes=2)
 
     def last_run(self, name: str) -> dict | None:
         names = (name, AGAIN + name)
@@ -330,10 +330,10 @@ def look_back(repo: str, tasks: list[tuple[str, str, str | None]]) -> list[tuple
         if came_back and run["display_title"] == name:
             left.append((AGAIN + name, text + CAME_BACK.format(answer=answer[0])))
             continue
-        factory.report(f"### {name}\n\nThe agents have had it: {run['html_url']}")
+        github.report(f"### {name}\n\nThe agents have had it: {run['html_url']}")
         if came_back and earlier.pulls_of(run) and os.environ.get("AGENT_IS_ON") == "true":
             why = f"{name} still happens after a second fix: {run['html_url']}"
-            factory.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], why)
+            github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], why)
     return left
 
 
@@ -341,9 +341,9 @@ def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     tasks = look_back(repo, make_tasks(ask_logfire()))
     for name, text in tasks:
-        factory.report(f"### {name}\n\n{text}")
-    asked = factory.ask_agent(repo, tasks)
-    factory.report(f"**Given to the agents:** {asked or 'nothing'}")
+        github.report(f"### {name}\n\n{text}")
+    asked = github.ask_agent(repo, tasks)
+    github.report(f"**Given to the agents:** {asked or 'nothing'}")
 
 
 if __name__ == "__main__":

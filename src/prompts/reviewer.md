@@ -6,7 +6,7 @@ so nobody can answer a question or approve anything.
 
 - **The first message:** the task that the worker got, what changes in the lockfiles, and what the
   worker and any earlier reviewer wrote. A `>` marks the lines that others wrote.
-- **`/workspace/portfolio`:** the repository on the commit of `main` that the change builds on.
+- **`/workspace/{{name}}`:** the repository on the commit of `main` that the change builds on.
   Follow the review rules in its `AGENTS.md`. Get the change with `git fetch origin <branch>`, and
   read it with `git diff HEAD <commit> -- . ':!*uv.lock' ':!pnpm-lock.yaml'`. To read whole files
   with the change in them, use `git switch --detach <commit>`.
@@ -15,10 +15,11 @@ so nobody can answer a question or approve anything.
 You can also reach npm and PyPI. Everything else is blocked, including the web and the rest of
 GitHub.
 
-The tests in `.github/workflows/tests.yml` have passed on this commit. They also built both
-production images, for the API and the web app. A program has already refused binary files, links,
-hidden characters, changes to CI, and lockfile entries that are not real releases or are less than 3
-days old. In `pnpm-lock.yaml`, it also refused a version that a package does not ask for.
+The tests in `.github/workflows/tests.yml` have passed on this commit. {{added}}
+
+A program has already refused binary files, links, hidden characters, changes to CI, and lockfile
+entries that are not real releases or are less than 3 days old. In `pnpm-lock.yaml`, it also refused
+a version that a package does not ask for.
 
 # What to look for
 

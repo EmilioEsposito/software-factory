@@ -2,7 +2,7 @@
 
 A change that breaks a rule goes back to the worker. A change that keeps them all can still wait for
 the owner: because of its files, which .github/CODEOWNERS decides, or because of its packages, which
-OWNERS_PACKAGE decides.
+`owner_packages` in the settings decides.
 """
 
 from __future__ import annotations
@@ -15,14 +15,10 @@ import textwrap
 import tomllib
 from collections import defaultdict
 
-import factory  # the lockfile checks and GitHub helpers that both lanes use
+import github
+import lockfiles
+from settings import SETTINGS, FactoryError
 
-# These packages decide who gets in, what waits for an approval, or what is sent to people.
-OWNERS_PACKAGE = re.compile(
-    "clerk|auth(?!or)|jose|jwt|cookie|cryptography|itsdangerous|fastapi|starlette|key-value"
-    "|svix|standardwebhooks|twilio|web-?push|vapid|http-ece|google-api|dompurify"
-    "|mcp|modelcontextprotocol|pydantic-ai|^ai$|^@ai-sdk/"
-)
 # These steer CI, other coding agents or Git, so a small edit can matter more than it looks. A
 # .gitattributes file, for example, can keep other files out of the diff.
 STEERING = set(
@@ -64,15 +60,15 @@ def check_change(base: str, commit: str) -> tuple[list[str], list[str]]:
     Return what changes in the lockfiles, and any reasons why the owner has to decide.
     """
     # Only into Git's store, so nothing the agent wrote is on disk where it could run.
-    factory.run("git", "fetch", "--depth=1", "origin", base, commit)
+    github.run("git", "fetch", "--depth=1", "origin", base, commit)
     refused, owner = check_files(base, commit)
     moves, waiting = [], []
-    for path in factory.LOCKS:
-        old, new = (factory.run("git", "show", f"{at}:{path}") + "\n" for at in (base, commit))
+    for path in lockfiles.LOCKS:
+        old, new = (github.run("git", "show", f"{at}:{path}") + "\n" for at in (base, commit))
         if old != new:
             try:
                 found = check_lockfile(path, old, new)
-            except factory.FactoryError as error:
+            except FactoryError as error:
                 refused.append(str(error))
                 continue
             for collected, more in zip((refused, moves, waiting), found, strict=True):
@@ -90,9 +86,7 @@ def check_files(base: str, commit: str) -> tuple[list[str], list[str]]:
     """Return what is refused, and why the owner has to decide."""
     refused, owner = [], []
     diff = ("git", "diff", "--no-renames")
-    patch = subprocess.run(
-        [*diff, "--binary", base, commit], cwd=factory.ROOT, capture_output=True, check=True
-    )
+    patch = subprocess.run([*diff, "--binary", base, commit], capture_output=True, check=True)
     for line in patch.stdout.decode(errors="surrogateescape").split("\n"):
         if line == "GIT binary patch":
             refused.append("it has a binary file")
@@ -100,7 +94,7 @@ def check_files(base: str, commit: str) -> tuple[list[str], list[str]]:
             refused.append(f"it adds a hidden character: {ascii(line[: hidden.end()][-60:])}")
 
     # Git prints each file as ":<old mode> <new mode> ...", then its path.
-    files = factory.run(*diff, "--raw", "-z", base, commit).split("\0")
+    files = github.run(*diff, "--raw", "-z", base, commit).split("\0")
     for entry, path in zip(files[::2], files[1::2], strict=False):
         if HIDDEN.search(path) or not path.isprintable():
             refused.append(f"{ascii(path)} has a hidden character in its name")
@@ -109,7 +103,7 @@ def check_files(base: str, commit: str) -> tuple[list[str], list[str]]:
         if not STEERING.isdisjoint(path.lower().split("/")):
             refused.append(f"{path} steers CI, agents or Git, so a person has to change it")
         # CODEOWNERS leaves some of these files open, because a new version is no reason to wait.
-        if path.endswith(("package.json", "pyproject.toml", factory.NPM_MANIFEST)):
+        if path.endswith(("package.json", "pyproject.toml", lockfiles.NPM_MANIFEST)):
             try:
                 if "000000" in entry or settings(path, base) != settings(path, commit):
                     owner.append(f"`{path}` changes more than package versions")
@@ -120,8 +114,8 @@ def check_files(base: str, commit: str) -> tuple[list[str], list[str]]:
 
 def settings(path: str, at: str) -> object:
     """What a version file says besides package versions: which packages, scripts and so on."""
-    text = factory.run("git", "show", f"{at}:{path}") + "\n"
-    if path == factory.NPM_MANIFEST:
+    text = github.run("git", "show", f"{at}:{path}") + "\n"
+    if path == lockfiles.NPM_MANIFEST:
         floor = rf" +[^:\n]+: [\"']?{VERSION}[\"']?"
         return re.sub(rf"(?m)^overrides:\n(?:(?:{floor}| *#.*| *)\n)*", "", text)
     data = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
@@ -154,28 +148,28 @@ def check_lockfile(
     This compares each changed package with npm or PyPI, so it shows that a release is real, but not
     that we need it.
     """
-    npm, moves, waiting = path == factory.NPM_LOCK, [], []
-    check = factory.check_npm if npm else factory.check_uv
-    refused = factory.too_new(check(old, new, routine=False), factory.MIN_AGE_DAYS)
-    before, after = (factory.locked(path, text) for text in (old, new))
+    npm, moves, waiting = path == lockfiles.NPM_LOCK, [], []
+    check = lockfiles.check_npm if npm else lockfiles.check_uv
+    refused = lockfiles.too_new(check(old, new, routine=False), lockfiles.MIN_AGE_DAYS)
+    before, after = (lockfiles.locked(path, text) for text in (old, new))
     changed, tested, repointed = before ^ after, before | after, {}
     if npm:
-        tested = {p for t in (old, new) for p in factory.npm_reachable(t, factory.TESTED_IMPORTER)}
-        repointed = factory.npm_repointed(old, new)
-        refused += factory.npm_misplaced(old, new)
+        tested = lockfiles.npm_tested(old) | lockfiles.npm_tested(new)
+        repointed = lockfiles.npm_repointed(old, new)
+        refused += lockfiles.npm_misplaced(old, new)
     for package in sorted({name for name, _ in changed} | repointed.keys()):
         was, now = (sorted(v for name, v in known if name == package) for known in (before, after))
         if was != now:
             moves.append(f"{package} {', '.join(was) or 'new'} → {', '.join(now) or 'removed'}")
         moves += repointed.get(package, [])
-        if reason := factory.held(package):
+        if reason := lockfiles.held(package):
             refused.append(f"{package} is {reason}")
         if not was:
             waiting.append(("it adds packages", package))
-        elif OWNERS_PACKAGE.search(package):
-            waiting.append(("it changes packages for sign-in, approvals or messages", package))
+        elif any(re.search(pattern, package) for pattern in SETTINGS.agents.owner_packages):
+            waiting.append(("it changes packages that always wait for you", package))
         elif any(name == package for name, _ in changed - tested):
-            waiting.append(("it changes packages outside the web app, without a test", package))
+            waiting.append(("it changes packages that no tested app uses", package))
     if not npm:
         had, needs = python_needs(old), python_needs(new)
         for package in sorted(had.keys() & needs.keys()):
@@ -212,14 +206,14 @@ def python_needs(text: str) -> dict[str, set[str]]:
 
 def check_tests(repo: str, commit: str) -> None:
     """Wait for the tests on the pull request, and show the worker why each failed job failed."""
-    done = factory.finished_tests(repo, commit)
+    done = github.finished_tests(repo, commit)
     if not done:
-        raise factory.FactoryError("the tests did not finish")
+        raise FactoryError("the tests did not finish")
     if done["conclusion"] == "success":
         return
     log, jobs, ends = "", defaultdict(list), []
-    with contextlib.suppress(factory.FactoryError):  # a run that was cancelled has no log
-        log = factory.run("gh", "run", "view", str(done["id"]), "--repo", repo, "--log-failed")
+    with contextlib.suppress(FactoryError):  # a run that was cancelled has no log
+        log = github.run("gh", "run", "view", str(done["id"]), "--repo", repo, "--log-failed")
     # Each line starts with the names of its job and its step.
     for job, line in re.findall(r"^(.*?)\t.*?\t(.*)", log, re.MULTILINE):
         jobs[job].append(line)

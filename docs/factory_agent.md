@@ -1,12 +1,13 @@
 # Factory agent
 
-[This workflow](../workflows/factory_agent.yml) takes a task from a few sentences to a change in
-production. One AI agent does the work and a second one reviews it on GitHub, each with an account
-of its own. When they cannot agree, or the change touches something sensitive, the owner decides.
+[This workflow](../.github/workflows/factory_agent.yml) takes a task from a few sentences to a
+change in production. One AI agent does the work and a second one reviews it on GitHub, each with an
+account of its own. When they cannot agree, or the change touches something sensitive, the owner
+decides.
 
-The [dependency factory](../dependency-factory/README.md) sends it updates that need a code change,
-and [another workflow](../logfire-investigate/README.md) sends it errors from production. You can
-also start it with any task you like.
+The [dependency factory](dependency_factory.md) sends it updates that need a code change, and
+[another workflow](logfire_investigate.md) sends it errors from production. You can also start it
+with any task you like.
 
 ```mermaid
 flowchart TB
@@ -21,23 +22,26 @@ flowchart TB
 ```
 
 A problem goes back to the worker twice at most, and then the owner decides. The owner also gets it
-when the worker cannot fix a failed test. The tests also build both production images, which the
-worker cannot do in its container. An error from production can turn out to need no change. The
-worker then says why, and the run ends without a pull request.
+when the worker cannot fix a failed test. An error from production can turn out to need no change.
+The worker then says why, and the run ends without a pull request.
 
 | File | What it does |
 | --- | --- |
-| [run.py](run.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
-| [checks.py](checks.py) | Holds the rules for a change |
-| [agent.py](agent.py) | Says what each agent is: its model, its tools, what it can reach, and its bot |
-| [prompts](prompts) | Tell each agent what to do |
+| [factory_agent.py](../src/factory_agent.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
+| [checks.py](../src/checks.py) | Holds the rules for a change |
+| [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
+| [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
+| [prompts](../src/prompts) | Tell each agent what to do. `worker.md` and `reviewer.md` of the repository are added to them |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
-it has a copy of the repository and can run code. `run.py` and `checks.py` use no AI.
+it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
+
+The settings of a repository name a platform for each agent. `claude` is the only one so far. The
+rest of the code does not depend on it, so another one needs only a file like `claude.py`.
 
 ## Who can do what
 
-| | Worker | Reviewer | Program (`run.py`) |
+| | Worker | Reviewer | Program (`factory_agent.py`) |
 | --- | --- | --- | --- |
 | Does | Pushes a branch, opens a pull request or adds to one of its own, answers comments | Comments on lines, then approves or asks for changes | Checks the change, waits for the tests, and merges with the reviewer's bot |
 | Cannot | Approve its own pull request, or change `main` | Push or merge, because it has only two tools, which write a review | Merge without an approval |
@@ -53,17 +57,18 @@ looks at the result.
 use them. The program turns them into tokens that last an hour, and makes new ones each time it
 wakes the worker. Anthropic keeps those outside the containers and adds them to what leaves: one to
 `git push`, one to the calls of GitHub's tools. Code in the worker's container can still push while
-that token lasts, so [rules on GitHub](../dependency-factory/README.md#the-rules-for-branches) limit
-it to branches of the factory.
+that token lasts, so [rules on GitHub](setup.md#the-rules-for-branches) limit it to branches of the
+factory.
 
 ## What waits for the owner
 
 | What | Where to change it |
 | --- | --- |
-| Every file, except the ones that list versions, such as `package.json` and the lockfiles | [CODEOWNERS](../CODEOWNERS) |
-| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](checks.py), `settings` |
-| Packages that handle sign-in, approvals or messages, that are new here, that lose something they need, or whose new version is only used outside the web app, such as in the mobile app | [checks.py](checks.py), `OWNERS_PACKAGE` and `check_lockfile` |
-| What the reviewer wants a person to decide | [Its prompt](prompts/reviewer.md) |
+| Every file, except the ones that list versions, such as `package.json` and the lockfiles | `.github/CODEOWNERS` of the repository |
+| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](../src/checks.py), `settings` |
+| Packages such as those that handle sign-in, payments or messages | `owner_packages` in [the settings](setup.md#settings) |
+| Packages that are new in the repository, that lose something they need, or whose new version is only used by an app that the tests do not cover | [checks.py](../src/checks.py), `check_lockfile` |
+| What the reviewer wants a person to decide | [Its prompt](../src/prompts/reviewer.md) |
 | Everything, until the repository variable `FACTORY_AGENT_MERGES` is `true` | `gh variable set FACTORY_AGENT_MERGES --body true` |
 
 The pull request then asks for the owner's review and says why, and the owner merges or closes it.
@@ -94,9 +99,9 @@ draft, which nobody can merge. Then the owner decides, because it already waited
 An upgrade always gets a pull request of its own, and the workflows start no other while it is open:
 both would change the same lockfiles.
 
-When five are open (`MAX_PULLS` in [factory.py](../dependency-factory/factory.py)), the workflows
-start nothing new. The issue "Software factory needs help" then lists each error that has to wait.
-An upgrade needs no line there, because its alert stays open on GitHub.
+When five are open (`MAX_PULLS` in [github.py](../src/github.py)), the workflows start nothing new.
+The issue "Software factory needs help" then lists each error that has to wait. An upgrade needs no
+line there, because its alert stays open on GitHub.
 
 ## When an agent is wrong, or gets tricked
 
@@ -115,13 +120,12 @@ to give them orders (prompt injection). So nothing here relies on one agent beha
   owner wrote, and marks it as a quote.
 - Anthropic checks each command and edit, and can refuse it. A call that needs a person's approval
   is refused too, because nobody is there.
-- The pull request gets no preview, which would run the code before anybody has reviewed it. For
-  this, Railway's setting "Enable Bot PR Environments" has to stay off.
+- The pull request gets no preview, which would run the code before anybody has reviewed it. The
+  host that makes the previews [has to leave out these branches](setup.md#the-rules-for-branches).
 
 Two risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
 reaches production. And the job that holds the keys uses a few Python packages from `uv.lock`, such
-as the one that signs in as the bots. They are locked by hash, and most of them run in production
-too.
+as the one that signs in as the bots. They are locked by hash.
 
 ## Adding a kind of work
 
@@ -136,31 +140,14 @@ If strangers can write part of the text, as in a public issue, have a person app
 Both triggers here avoid this. The dependency factory copies only facts from an alert: its number
 and severity, the package, the lockfile, the affected versions and the first fixed one. It leaves
 out the text, because strangers write that. The trigger for errors uses only
-[facts about the error](../logfire-investigate/README.md).
+[facts about the error](logfire_investigate.md).
 
 ## Cost
 
-One task can cost up to `MAX_DOLLARS` in [run.py](run.py), for the work and all reviews together.
-Anthropic enforces that, even if our run is cancelled, and a session can end slightly above its
-limit. The workspace's monthly limit in the Claude Console covers all tasks. The first real task, a
-small upgrade, cost $0.68 before there was a review.
-
-## Setting it up
-
-There is no API key. GitHub signs a statement of which workflow is running, and Anthropic exchanges
-it for a token that lasts 10 minutes. This is workload identity federation, also called keyless or
-OIDC sign-in.
-
-1. Set up [the bots and the rules for branches](../dependency-factory/README.md#the-bots).
-2. In the Claude Console, create a workspace for the factory with a monthly limit.
-3. Under Workload identity, add GitHub Actions as an issuer, a service account that belongs only to
-   that workspace, and a rule with the scope `workspace:developer`. The rule should accept only the
-   subject `repo:<owner>/<repository>:environment:factory`, the owner's ID, the branch `main` and
-   the event `workflow_dispatch`.
-4. Save the IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
-   `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and, last,
-   `ANTHROPIC_FEDERATION_RULE_ID`, which turns the agents on.
-5. Watch a few pull requests. Then set `FACTORY_AGENT_MERGES`, so that they can merge.
+One task can cost up to `MAX_DOLLARS` in [factory_agent.py](../src/factory_agent.py), for the work
+and all reviews together. Anthropic enforces that, even if our run is cancelled, and a session can
+end slightly above its limit. The workspace's monthly limit in the Claude Console covers all tasks
+of the repository.
 
 ## Operating it
 
@@ -172,12 +159,13 @@ OIDC sign-in.
 - **Undo a merge:** `gh pr revert <number>`, then merge the pull request that this opens.
 - **Stop all merges:** `gh variable delete FACTORY_AGENT_MERGES`. Each change then waits for the
   owner.
-- **Turn it off:** `gh variable delete ANTHROPIC_FEDERATION_RULE_ID`. The dependency factory keeps
-  running and leaves the other updates to a person.
+- **Turn it off:** `gh variable delete FACTORY_AGENTS`. The dependency factory keeps running and
+  leaves the other updates to a person.
 - **Try a task again:** start it by hand. The workflows send each title once in 30 days.
-- **When something breaks** and there is no pull request to say so, or when an error has to wait, the
-  issue "Software factory needs help" has the reason.
-- **Change what the agents are told:** edit [their prompts](prompts), then run a task to see what
-  they do with it. The next run updates Anthropic's copy.
+- **When something breaks** and there is no pull request to say so, or when an error has to wait,
+  the issue "Software factory needs help" has the reason.
+- **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or
+  [the prompts](../src/prompts) for all repositories. Then run a task to see what they do with it.
+  The next run updates Anthropic's copy.
 
 Anthropic keeps the history of a session until you delete it in the Console.
