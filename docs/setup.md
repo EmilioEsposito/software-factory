@@ -79,6 +79,9 @@ you can still merge and push without anybody's approval.
 | `main` | Changes need a pull request with an approval, by an account that did not push the last commit. Files that `CODEOWNERS` gives to you need your approval. A new commit cancels earlier approvals | No bot can change `main` alone |
 | All, except those that start with `factory-agent/` or `dependency-factory/` | Nobody can create, change or delete them. The reviewer bot may change `main`, but only by merging a pull request | The worker cannot merge a change that waits for you, or add a commit to a person's pull request |
 
+If another bot makes branches in this repository, such as Dependabot, leave those out of the second
+rule as well.
+
 ### No keys for the bots' code
 
 The checks of a pull request run its own scripts, before anybody has read them. So look at each
@@ -86,6 +89,14 @@ workflow that a pull request starts, also when it is closed, and at each preview
 If one of them gives a key to those scripts, leave out the branches of the bots, or let the job
 check out `main`. The bots cannot change the workflows themselves, because their Apps lack the
 permission.
+
+It is not enough that a job skips drafts. The factory also marks a pull request as ready when the
+reviewer did not approve it, because then you have to decide. If a test needs a key, let it wait
+until you have read the change and run all jobs again yourself:
+
+```yaml
+if: ${{ !startsWith(github.head_ref, 'factory-agent/') || github.triggering_actor == '<you>' }}
+```
 
 ## 4. Give the agents an account
 
@@ -97,7 +108,15 @@ OIDC sign-in.
 2. Under Workload identity, add GitHub Actions as an issuer, a service account that belongs only to
    that workspace, and a rule with the scope `workspace:developer`. The rule should accept only the
    subject `repo:<owner>/<repository>:environment:factory`, the owner's ID, the branch `main` and
-   the event `workflow_dispatch`.
+   the event `workflow_dispatch`. If the repository was created, renamed or transferred after
+   July 15, 2026, its subject
+   [also contains IDs](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
+   This command shows how it starts, in `sub_claim_prefix`:
+
+   ```bash
+   gh api repos/<owner>/<repository>/actions/oidc/customization/sub
+   ```
+
 3. Save the four IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
    `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_FEDERATION_RULE_ID`.
 
