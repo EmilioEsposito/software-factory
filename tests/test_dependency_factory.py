@@ -244,6 +244,37 @@ def test_overrides_are_raised_for_one_release_line_only():
     assert {**data, "overrides": 0} == {**original, "overrides": 0}
 
 
+def test_overrides_keep_the_quotes_of_the_file():
+    text = "overrides:\n  'webby@<1.4.1': 1.4.1\n  '@scope/tool@>=5 <5.1.0': '^5.1.0'\n"
+    text = lockfiles.set_override("packages: []\n\n" + text, "webby", "1", "1.4.4")
+    text = lockfiles.set_override(text, "@scope/tool", "5", "5.2.0")
+    text = lockfiles.set_override(text, "fresh", "5", "5.51.3")
+    assert text == (
+        "packages: []\n\noverrides:\n  'webby@<1.4.4': '^1.4.4'\n"
+        "  '@scope/tool@>=5 <5.2.0': '^5.2.0'\n  'fresh@>=5 <5.51.3': '^5.51.3'\n"
+    )
+    assert yaml.safe_load(text)["overrides"]["webby@<1.4.4"] == "^1.4.4"
+
+
+@pytest.mark.parametrize(
+    "rest",
+    ["", "\n[tool.uv]\npackage = false\n", "\n[tool.uv.sources]\npylib = { path = '.' }\n"],
+)
+def test_the_first_constraint_gets_a_list(rest):
+    before = f'[project]\nname = "sample"\n{rest}'
+    text = lockfiles.set_constraint(before, "pylib", "1.2.0")
+    text = lockfiles.set_constraint(text, "other", "0.23.1")
+    data, was = tomllib.loads(text), tomllib.loads(before)
+    assert data["tool"]["uv"].pop("constraint-dependencies") == ["pylib>=1.2.0", "other>=0.23.1"]
+    assert data == {**was, "tool": {"uv": was.get("tool", {}).get("uv", {})}}
+
+
+def test_constraints_in_another_form_go_to_a_person():
+    text = PYPROJECT.replace('[\n    "pylib>=1.0.0",\n    "pylib-extra>=3.0.0",\n]', '["a>=1"]')
+    with pytest.raises(FactoryError, match="one package on each line"):
+        lockfiles.set_constraint(text, "pylib", "1.2.0")
+
+
 def test_constraints_are_raised_or_added():
     text = lockfiles.set_constraint(PYPROJECT, "pylib", "1.2.0")
     text = lockfiles.set_constraint(text, "other", "0.23.1")

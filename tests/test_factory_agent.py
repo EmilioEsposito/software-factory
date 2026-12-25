@@ -1343,6 +1343,10 @@ constraint-dependencies = ["pylib>=1"]
         ("'posix'", "'nt'", True),
         ('"tester==1"', '"tester==1", "server"', True),
         ("dev =", "other =", True),
+        # Without any limit, and the first one
+        ('[tool.uv]\nconstraint-dependencies = ["pylib>=1"]\n', "", False),
+        ('constraint-dependencies = ["pylib>=1"]\n', "", False),
+        ('constraint-dependencies = ["pylib>=1"]\n', "package = false\n", True),
     ],
 )
 def test_a_package_that_moves_to_another_list_waits_for_the_owner(hub, was, now, waits):

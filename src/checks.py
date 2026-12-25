@@ -119,15 +119,19 @@ def settings(path: str, at: str) -> object:
         floor = rf" +[^:\n]+: [\"']?{VERSION}[\"']?"
         return re.sub(rf"(?m)^overrides:\n(?:(?:{floor}| *#.*| *)\n)*", "", text)
     data = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
-    for place in (*PACKAGES, LIMITS):
-        *parents, key = place.split(".")
-        part = data
-        for name in parents:
-            part = part.get(name, {})
-        listed = part.pop(key, None)
-        if place in PACKAGES:
-            part[key] = without_versions(listed)
-    return data
+    take(data, LIMITS)
+    return data, {place: without_versions(take(data, place)) for place in PACKAGES}
+
+
+def take(table: dict, place: str) -> object:
+    """Take a value out, and also a table that has nothing else in it."""
+    name, _, inner = place.partition(".")
+    if not inner:
+        return table.pop(name, None)
+    found = take(table.get(name, {}), inner)
+    if table.get(name) == {}:
+        del table[name]
+    return found
 
 
 def without_versions(listed: object) -> object:

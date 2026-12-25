@@ -352,10 +352,13 @@ def vulnerable(alert: dict, files: dict[str, str]) -> list[str]:
 
 def set_constraint(text: str, name: str, fix: str) -> str:
     """Raise or add `name>=fix` in [tool.uv] constraint-dependencies."""
+    entry = f'    "{name}>={fix}",\n'
+    if "constraint-dependencies" not in text:  # The first one here
+        head, table, rest = f"{text.rstrip()}\n".partition("\n[tool.uv]\n")
+        return f"{head}{table or '\n[tool.uv]\n'}constraint-dependencies = [\n{entry}]\n{rest}"
     match = re.search(r"^constraint-dependencies = \[\n(.*?)^\]$", text, re.M | re.S)
     if not match:
-        raise FactoryError("constraint-dependencies was not found")
-    entry = f'    "{name}>={fix}",\n'
+        raise FactoryError("constraint-dependencies is not a list with one package on each line")
     body, count = re.subn(rf'^    "{re.escape(name)}>=[^"]*",\n', entry, match[1], flags=re.M)
     if not count:
         body = match[1] + entry
@@ -370,6 +373,10 @@ def set_override(text: str, name: str, release_line: str, fix: str) -> str:
     # The section ends at the next line that starts in the first column.
     end = re.search(r"^\S", rest, re.M)
     body, tail = (rest[: end.start()], rest[end.start() :]) if end else (rest, "")
+    quote = "'" if re.search(r"^  '", body, re.M) else '"'  # as in the rest of the file
+
+    def written(selector: str) -> str:
+        return f"  {quote}{name}@{selector}{quote}: {quote}^{fix}{quote}"
 
     def raised(match: re.Match) -> str:
         if line("npm", match["value"]) != release_line:
@@ -379,14 +386,15 @@ def set_override(text: str, name: str, release_line: str, fix: str) -> str:
         upper = re.search(r"<(\d[\d.]*)$", selector)
         if upper and version(upper[1]) < version(fix):
             selector = selector[: upper.start(1)] + fix
-        return f'  "{name}@{selector}": "^{fix}"'
+        return written(selector)
 
-    pattern = rf'^  "{re.escape(name)}@(?P<selector>[^"]+)": "(?P<value>[^"]+)"$'
+    key = rf"""["']{re.escape(name)}@(?P<selector>[^"']+)["']"""
+    pattern = rf"""^  {key}: ["']?(?P<value>[^"'\s]+)["']?$"""
     lines = {line("npm", m["value"]) for m in re.finditer(pattern, body, re.M)}
     if release_line in lines:
         body = re.sub(pattern, raised, body, flags=re.M)
     else:
-        body = body.rstrip("\n") + f'\n  "{name}@>={release_line} <{fix}": "^{fix}"\n'
+        body = body.rstrip("\n") + f"\n{written(f'>={release_line} <{fix}')}\n"
         body += "\n" if tail else ""
     return head + marker + body + tail
 
