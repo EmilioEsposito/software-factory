@@ -287,6 +287,9 @@ def start_run(repo: str, packages: list[str], min_age_days: int) -> None:
 
 def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) -> str:
     """Merge the update once Tests pass. Returns the line to report, or raises to ask for help."""
+    worker, reviewer = os.environ["WORKER_TOKEN"], os.environ["REVIEWER_TOKEN"]
+    if not (worker and reviewer):
+        raise FactoryError("one of the bots could not sign in to GitHub")
     if not (update / "result.json").exists():
         raise FactoryError("the resolve job did not finish")
     accepted = set(json.loads((update / "result.json").read_text())["accepted"])
@@ -323,7 +326,6 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
     sha = github.run("git", "rev-parse", "HEAD")
     branch = f"dependency-factory/{run_id}"
     github.run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
-    worker, reviewer = os.environ["WORKER_TOKEN"], os.environ["REVIEWER_TOKEN"]
     try:
         to_main = ("--repo", repo, "--base", "main", "--head", branch)
         pull = github.as_bot(

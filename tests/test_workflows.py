@@ -110,7 +110,8 @@ def test_updates_keep_write_access_away_from_package_managers():
     jobs = SHARED["dependency_factory"]["jobs"]
     # `actions` starts another run, or the agent. Nothing may push with the workflow's token.
     access = {name: writes(job) for name, job in jobs.items()}
-    assert access == {"plan": {"actions"}, "resolve": set(), "land": {"actions", "issues"}}
+    land = {"actions", "id-token", "issues"}
+    assert access == {"plan": {"actions"}, "resolve": set(), "land": land}
     assert jobs["resolve"]["permissions"] == {"contents": "read"}
     for name, job in jobs.items():
         trusted = name == "land"
@@ -132,6 +133,10 @@ def test_updates_keep_write_access_away_from_package_managers():
         assert steps[bot]["with"]["client-id"] == f"${{{{ vars.{app}_CLIENT_ID }}}}"
         assert steps[bot]["with"]["private-key"] == f"${{{{ secrets.{app}_PRIVATE_KEY }}}}"
         assert given[f"{bot.upper()}_TOKEN"] == f"${{{{ steps.{bot}.outputs.token }}}}"
+        # The last step reports a bot that could not sign in, so everything up to there has to run.
+        assert steps[bot]["continue-on-error"] == "true"
+    checkout = steps_with(jobs["land"], "actions/checkout")[0]["with"]
+    assert checkout["token"] == "${{ steps.worker.outputs.token || github.token }}"
 
 
 def test_the_job_that_holds_the_keys():

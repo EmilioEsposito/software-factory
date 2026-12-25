@@ -69,10 +69,10 @@ class Cloud:
     def answer(self, method: str, path: str, body: dict, token: str) -> dict | None:
         path, _, query = path.partition("?")
         if path == "/identity":
-            known = token == "from-github" and query.endswith("&audience=https://api.anthropic.com")
-            return {"value": "who-i-am"} if known else None
+            audience = query.partition("&audience=")[2]
+            return {"value": f"who-i-am for {audience}"} if token == "from-github" else None
         if path == "/repos/owner/repo/installation" or path.startswith("/app/"):
-            return self.bot(path, body, token)
+            return self.bot(path, query, body, token)
         self.requests.append((method, path, body))
         if path == "/v1/oauth/token":
             return {"access_token": "for-ten-minutes", "token_type": "Bearer", "expires_in": 600}
@@ -91,10 +91,16 @@ class Cloud:
             return {"id": "credential_1" if rest[1:] else f"vault_{len(self.sent('/v1/vaults'))}"}
         return self.session(method, rest, body, parse_qs(query))
 
-    def bot(self, path: str, body: dict, token: str) -> dict | None:
-        """GitHub, when one of the Apps proves who it is with its key."""
-        name = jwt.decode(token, options={"verify_signature": False})["iss"].removesuffix("-app")
-        jwt.decode(token, KEYS[name].public_key(), algorithms=["RS256"])
+    def bot(self, path: str, query: str, body: dict, token: str) -> dict | None:
+        """GitHub, when one of the Apps proves who it is: with its key, or without one."""
+        if query:
+            if token != "who-i-am for https://github.com/login/oauth":
+                return None
+            name = query.removeprefix("client_id=").removesuffix("-app")
+        else:
+            unread = jwt.decode(token, options={"verify_signature": False})
+            name = unread["iss"].removesuffix("-app")
+            jwt.decode(token, KEYS[name].public_key(), algorithms=["RS256"])
         if path == "/repos/owner/repo/installation":
             return {"id": f"{name}-installation", "app_slug": f"{name}-bot"}
         assert path == f"/app/installations/{name}-installation/access_tokens"
@@ -503,10 +509,20 @@ def test_a_change_merges_when_the_tests_and_the_reviewer_agree(cloud, hub, agree
     assert "The worker stopped: done. Cost: $1.00" in printed
 
 
+def test_the_bots_can_do_without_keys(cloud, hub, agree, monkeypatch):
+    """GitHub then trusts this workflow itself, as Anthropic does."""
+    for app in ("FACTORY_APP", "REVIEWER_APP"):
+        monkeypatch.setenv(f"{app}_PRIVATE_KEY", "")
+    assert factory_agent.main() == 0
+    assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
+    assert {token.split("-")[1] for token in cloud.tokens} == {"worker", "reviewer"}
+
+
 def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
     assert factory_agent.main() == 0
     exchange = cloud.sent("/v1/oauth/token")[0]
-    assert (exchange["assertion"], exchange["federation_rule_id"]) == ("who-i-am", "rule")
+    who = "who-i-am for https://api.anthropic.com"
+    assert (exchange["assertion"], exchange["federation_rule_id"]) == (who, "rule")
     worker, reviewer = cloud.sent("/v1/sessions")
     place = {"type": "github_repository", "url": "https://github.com/owner/repo"}
     for_git = []

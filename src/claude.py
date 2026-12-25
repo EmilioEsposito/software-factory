@@ -10,14 +10,12 @@ goes into PLATFORMS in factory_agent.py, and then a repository can choose it for
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import time
-import urllib.request
 
 import github
-from agents import DONE, Bot, instructions
+from agents import DONE, Bot, identity, instructions
 from settings import SETTINGS
 
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
@@ -98,15 +96,9 @@ def sign_in():
     from anthropic import Anthropic
     from anthropic.lib.credentials import WorkloadIdentityCredentials
 
-    def github_identity() -> str:
-        url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=https://api.anthropic.com"
-        token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
-        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return json.load(response)["value"]
-
     credentials = WorkloadIdentityCredentials(
-        identity_token_provider=github_identity,  # called again when the access token runs out
+        # Called again when the access token runs out
+        identity_token_provider=lambda: identity("https://api.anthropic.com"),
         federation_rule_id=os.environ["ANTHROPIC_FEDERATION_RULE_ID"],
         organization_id=os.environ["ANTHROPIC_ORGANIZATION_ID"],
         service_account_id=os.environ["ANTHROPIC_SERVICE_ACCOUNT_ID"],

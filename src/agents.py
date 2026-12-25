@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -31,8 +32,20 @@ def instructions(kind: str, repo: str) -> str:
     return text
 
 
+def identity(audience: str) -> str:
+    """GitHub's signed statement of which workflow this is, for the one service that it names."""
+    url = f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={audience}"
+    token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)["value"]
+
+
 class Bot:
-    """One of our two GitHub Apps. Its key stays here, and only tokens that last an hour leave."""
+    """One of our two GitHub Apps. Its key stays here, and only tokens that last an hour leave.
+
+    An App without a key has a policy instead, which says that this workflow may act as the App.
+    """
 
     def __init__(self, repo: str, client_id: str, key: str):
         self.repo, self.client_id, self.key = repo, client_id, key
@@ -49,18 +62,27 @@ class Bot:
         print(f"::add-mask::{token}", flush=True)  # so that no log can show it
         return token
 
-    def ask(self, path: str, body: dict | None = None) -> dict:
+    def proof(self) -> str:
+        """What shows GitHub that we are the App: signed with its key, or else by GitHub itself."""
+        if not self.key:
+            return identity("https://github.com/login/oauth")
         import jwt
 
+        now = int(time.time())
+        claims = {"iss": self.client_id, "iat": now - 60, "exp": now + 540}
+        return jwt.encode(claims, self.key, "RS256")
+
+    def ask(self, path: str, body: dict | None = None) -> dict:
+        if not self.key:  # GitHub's own statement does not say which App we want to be
+            path += f"?client_id={self.client_id}"
+
         def answer():
-            now = int(time.time())
-            proof = {"iss": self.client_id, "iat": now - 60, "exp": now + 540}
-            request = urllib.request.Request(
-                f"https://api.github.com/{path}",
-                data=json.dumps(body).encode() if body else None,
-                headers={"Authorization": f"Bearer {jwt.encode(proof, self.key, 'RS256')}"},
-            )
             try:
+                request = urllib.request.Request(
+                    f"https://api.github.com/{path}",
+                    data=json.dumps(body).encode() if body else None,
+                    headers={"Authorization": f"Bearer {self.proof()}"},
+                )
                 with urllib.request.urlopen(request, timeout=30) as response:
                     return json.load(response)
             except OSError as error:

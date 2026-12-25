@@ -41,6 +41,6 @@ jobs:
     with:
       title: ${{ inputs.title }}
       task: ${{ inputs.task }}
-    secrets:
+    secrets: # Leave these out if your bots sign in without keys.
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}

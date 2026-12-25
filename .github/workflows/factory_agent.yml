@@ -14,11 +14,13 @@ on:
         description: What to do, and how to know that it is done
         type: string
         required: true
-    secrets: # They come from the caller's environment `factory`, but only if it also names them.
+    # Only for Apps that sign in with a key. They come from the caller's environment `factory`,
+    # but only if the caller also names them.
+    secrets:
       FACTORY_APP_PRIVATE_KEY:
-        required: true
+        required: false
       REVIEWER_APP_PRIVATE_KEY:
-        required: true
+        required: false
 
 permissions: {}
 
@@ -30,20 +32,20 @@ defaults:
     working-directory: repo # the caller's repository, with this one beside it in `factory`
 
 jobs:
-  # Holds the keys of both bots, so it never runs what an agent wrote. The agents work in the cloud
-  # of their platform, and this job tells them what to do and waits.
+  # Can act as both bots, so it never runs what an agent wrote. The agents work in the cloud of
+  # their platform, and this job tells them what to do and waits.
   task:
     if: >-
       github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
       && vars.FACTORY_AGENTS == 'true' && vars.FACTORY_APP_CLIENT_ID != ''
       && vars.REVIEWER_APP_CLIENT_ID != ''
-    environment: factory # holds the keys, and only main can use it
+    environment: factory # the bots sign in only from here, and only main can use it
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
       actions: read # read the Tests run and its log
       contents: read
-      id-token: write # prove to the platform which workflow this is, instead of an API key
+      id-token: write # prove which workflow this is, instead of an API key
       issues: write # ask for help when something breaks
       pull-requests: read
       statuses: read # read the result of the deploy
@@ -70,7 +72,7 @@ jobs:
       - run: gh auth setup-git # Git has to sign in to read a private repository
         env:
           GH_TOKEN: ${{ github.token }}
-      # What this program needs is in place before the step that has the keys.
+      # What this program needs is in place before it signs in anywhere.
       - run: uv sync --locked --no-dev --project ../factory
         env:
           UV_PYTHON: ${{ steps.python.outputs.python-path }}

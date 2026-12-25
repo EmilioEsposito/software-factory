@@ -58,16 +58,37 @@ tests that it starts towards the required checks.
    no webhook and two repository permissions: Contents and Pull requests, both read and write. The
    reviewer never pushes, but it merges, and GitHub counts an approval only from an App that could
    push. Give them nothing else: with Administration, an App could change the rules below.
-2. Create a GitHub environment named `factory` that only the branch `main` can use.
-3. Generate a private key on each App's page, save it in that environment, and delete the file. As a
-   repository secret, a workflow on any branch could read it.
+2. Install both Apps on this one repository.
+3. Create a GitHub environment named `factory` that only the branch `main` can use.
+4. Let the workflows sign in as the Apps, in one of two ways.
 
-   ```bash
-   gh secret set FACTORY_APP_PRIVATE_KEY --env factory < the-worker-key.pem
-   gh secret set REVIEWER_APP_PRIVATE_KEY --env factory < the-reviewer-key.pem
-   ```
+| Who owns the repository | How the Apps sign in |
+| --- | --- |
+| An organization | A policy on each App says which workflows can act as it. There is no key |
+| A person | Each App has a private key, because GitHub offers the policies only for private Apps that an organization owns |
 
-4. Install both Apps on this one repository. GitHub offers this once an App has a key.
+**With policies**, GitHub trusts the workflow itself, as Anthropic does in [the next
+step](#4-give-the-agents-an-account). GitHub calls this [workload
+federation](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/workload-federation-in-github-apps),
+and it is a public preview since December 2026. On the page of each App, under Credentials and then
+Workload federation, add two policies for this repository:
+
+| | For the updates | For the agents |
+| --- | --- | --- |
+| Workflow file | `.github/workflows/dependency_factory.yml` | `.github/workflows/factory_agent.yml` |
+| Branch | `main` | `main` |
+| Trigger events | `schedule` and `workflow_dispatch` | `workflow_dispatch` |
+| Additional claim | `environment` is `factory` | `environment` is `factory` |
+
+Then remove `secrets` from both files in your repository.
+
+**With keys**, generate one on the page of each App, save it in the environment `factory`, and
+delete the file. As a repository secret, a workflow on any branch could read it.
+
+```bash
+gh secret set FACTORY_APP_PRIVATE_KEY --env factory < the-worker-key.pem
+gh secret set REVIEWER_APP_PRIVATE_KEY --env factory < the-reviewer-key.pem
+```
 
 ### The rules for branches
 

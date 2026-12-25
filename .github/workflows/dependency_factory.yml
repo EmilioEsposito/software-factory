@@ -22,11 +22,13 @@ on:
         description: The version of uv that writes the lockfiles of the repository
         type: string
         required: true
-    secrets: # They come from the caller's environment `factory`, but only if it also names them.
+    # Only for Apps that sign in with a key. They come from the caller's environment `factory`,
+    # but only if the caller also names them.
+    secrets:
       FACTORY_APP_PRIVATE_KEY:
-        required: true
+        required: false
       REVIEWER_APP_PRIVATE_KEY:
-        required: true
+        required: false
 
 permissions: {}
 
@@ -140,12 +142,13 @@ jobs:
     needs: [plan, resolve]
     # Also after a failed resolve job, so the failure is reported, but never after a cancel.
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.routine != '0' }}
-    environment: factory # holds the keys of both bots, and only main can use it
+    environment: factory # the bots sign in only from here, and only main can use it
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       actions: write # read the Tests run and start a follow-up run or the agent
       contents: read
+      id-token: write # prove to GitHub which workflow this is, if the bots have no keys
       issues: write # ask for help when an update cannot land
       pull-requests: read
       statuses: read # read the result of the deploy
@@ -153,6 +156,7 @@ jobs:
       # GitHub does not run required checks for a pull request opened with the workflow token.
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: worker
+        continue-on-error: true # land reports a bot that could not sign in
         with:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
@@ -161,6 +165,7 @@ jobs:
       # A second bot approves and merges, because main needs an approval by somebody else.
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: reviewer
+        continue-on-error: true
         with:
           client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
           private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
@@ -170,7 +175,7 @@ jobs:
         with:
           path: repo
           ref: ${{ needs.plan.outputs.commit }}
-          token: ${{ steps.worker.outputs.token }}
+          token: ${{ steps.worker.outputs.token || github.token }}
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: factory

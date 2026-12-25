@@ -77,8 +77,9 @@ they may do.
   another package.
 - **Run it now:** `gh workflow run dependency_factory.yml`. Add `-f packages="npm:vite"` for one
   package, or `-f min_age_days=0` for a fix that cannot wait 3 days.
-- **When an update cannot land**, it opens an issue named "Software factory needs help", assigned to
-  the owner, or comments on the open one. The issue has the reason and a link to the run.
+- **When an update cannot land**, or a bot cannot sign in, it opens an issue named "Software factory
+  needs help", assigned to the owner, or comments on the open one. The issue has the reason and a
+  link to the run.
 
 To try it on your computer, or to include the packages that no tested app uses in a change that you
 check yourself, run these commands in the folder of the repository, with a clone of this one beside

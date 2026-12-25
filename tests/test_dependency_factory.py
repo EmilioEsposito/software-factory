@@ -1309,6 +1309,14 @@ def test_a_missing_update_is_reported(landing):
         landing.land()
 
 
+@pytest.mark.parametrize("bot", ["WORKER", "REVIEWER"])
+def test_a_bot_that_cannot_sign_in_is_reported(landing, monkeypatch, bot):
+    monkeypatch.setenv(f"{bot}_TOKEN", "")
+    with pytest.raises(FactoryError, match="could not sign in"):
+        landing.land()
+    assert landing.calls == [] and landing.branches() == ["main"]
+
+
 @pytest.mark.parametrize(
     ("change", "error", "help_text"),
     [

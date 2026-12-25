@@ -53,12 +53,12 @@ It is also why the reviewer does not fix what it finds: nobody would have review
 writes the fix into its comment, and the worker's session continues with that. A new reviewer then
 looks at the result.
 
-**No agent sees a token.** The keys of both bots stay in GitHub, where only workflows on `main` can
-use them. The program turns them into tokens that last an hour, and makes new ones each time it
-wakes the worker. Anthropic keeps those outside the containers and adds them to what leaves: one to
-what Git sends, one to the calls of GitHub's tools. With Git, the reviewer can only read. Code in
-the worker's container can still push while that token lasts, so
-[rules on GitHub](setup.md#the-rules-for-branches) limit it to branches of the factory.
+**No agent sees a token.** Only the program can sign in as the bots, and only in a workflow on
+`main`. It gets tokens that last an hour, and new ones each time it wakes the worker. Anthropic
+keeps those outside the containers and adds them to what leaves: one to what Git sends, one to the
+calls of GitHub's tools. With Git, the reviewer can only read. Code in the worker's container can
+still push while that token lasts, so [rules on GitHub](setup.md#the-rules-for-branches) limit it to
+branches of the factory.
 
 ## What waits for the owner
 
@@ -124,8 +124,8 @@ to give them orders (prompt injection). So nothing here relies on one agent beha
   keys, and it gets no preview. [Each repository has to see to that](setup.md#no-keys-for-the-bots-code).
 
 Two risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
-reaches production. And the job that holds the keys uses a few Python packages from `uv.lock`, such
-as the one that signs in as the bots. They are locked by hash.
+reaches production. And the job that can act as the bots uses a few Python packages from `uv.lock`,
+such as the one that signs in to Anthropic. They are locked by hash.
 
 ## Adding a kind of work
 

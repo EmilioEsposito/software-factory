@@ -35,6 +35,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      id-token: write
       issues: write
       pull-requests: read
       statuses: read
@@ -45,6 +46,6 @@ jobs:
       one_at_a_time: ${{ inputs.one_at_a_time || false }}
       min_age_days: ${{ inputs.min_age_days || '3' }}
       uv_version: "0.13.9" # the one that writes uv.lock here
-    secrets:
+    secrets: # Leave these out if your bots sign in without keys.
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
