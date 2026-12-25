@@ -13,6 +13,8 @@ from settings import SETTINGS, FactoryError
 
 AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
+# GitHub ended these runs before their first job, for example because the agents were switched off.
+NEVER_RAN = ("skipped", "startup_failure")
 LANDED = "Merged and deployed" if SETTINGS.deploys else "Merged"
 
 
@@ -139,8 +141,7 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
         for pull in json.loads(run("gh", "pr", "list", "--repo", repo, *fields))
         if pull["headRefName"].startswith("factory-agent/") and not pull["isCrossRepository"]
     ]
-    # GitHub skips a run while one of the switches is off, so nobody has seen that task.
-    had = {entry["displayTitle"] for entry in runs if entry["conclusion"] != "skipped"}
+    had = {entry["displayTitle"] for entry in runs if entry["conclusion"] not in NEVER_RAN}
     upgrading = any(is_upgrade(title) for title in pulls)
     waiting = [
         (title, task)

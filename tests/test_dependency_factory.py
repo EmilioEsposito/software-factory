@@ -366,6 +366,7 @@ FIX = agent_pull(title="Fix `d`")
         ([agent_run("a"), agent_run("b")], [], None),
         ([agent_run("a", conclusion="failure")], [], "b"),
         ([agent_run("a", conclusion="skipped")], [], "a"),  # while the agents were switched off
+        ([agent_run("a", conclusion="startup_failure")], [], "a"),
         ([agent_run("c", "in_progress")], [], None),
         ([], [agent_pull()], None),
         ([], [agent_pull(fork=True)], "a"),  # a stranger chooses the name of a fork's branch

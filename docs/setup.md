@@ -119,5 +119,6 @@ Each line is a repository variable. Watch the result of one before you set the n
 
 ## A new version
 
-Change the commit in all three workflows of the repository, in one pull request. If something
-breaks, revert it.
+Change the commit in all three workflows of the repository, in one pull request. Compare them with
+[the example](../example/.github/workflows) at that commit first, because GitHub does not start a run
+that lacks an input or a permission. If something breaks, revert it.

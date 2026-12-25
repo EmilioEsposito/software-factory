@@ -256,7 +256,8 @@ class Earlier:
         since = (datetime.now(UTC) - timedelta(days=30)).date()
         asked = f"event=workflow_dispatch&created=%3E%3D{since}&per_page=100"
         path = f"actions/workflows/{github.AGENT}/runs?{asked}"
-        self.runs = self.read(path)["workflow_runs"]  # the newest first
+        runs = self.read(path)["workflow_runs"]  # the newest first
+        self.runs = [run for run in runs if run["conclusion"] not in github.NEVER_RAN]
         path = "pulls?state=all&sort=created&direction=desc&per_page=100&page="
         pulls = [pull for page in (1, 2, 3) for pull in self.read(f"{path}{page}")]
         # A stranger can give a branch in a fork any name, but not the owner of that fork.

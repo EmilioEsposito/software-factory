@@ -342,6 +342,8 @@ def hub(monkeypatch):
         ([], []),
         ([agent_run("Fix `KeyError` in `jobs:daily`, `go`")], []),  # another error
         ([agent_run("Upgrade `a` to 2")], [agent_pull("Upgrade `a` to 2")]),
+        ([agent_run(conclusion="skipped")], []),  # while the agents were switched off
+        ([agent_run(conclusion="startup_failure")], []),
     ],
 )
 def test_a_new_error_is_a_task(hub, runs, pulls):
