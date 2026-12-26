@@ -17,7 +17,6 @@ describe private repositories.
 
 | What | Why | Needs from the owner |
 | --- | --- | --- |
-| A script visits each app every day like a customer and sends its public forms. A failure becomes a task | A form can be broken without any error in the logs | A yes to marked test entries in production |
 | The scorecard arrives every Monday | Nobody has to remember to look at it | Nothing |
 | Upgrades merge once the tests pass and the reviewer approves. The rest still waits for the owner | The switch exists, `FACTORY_AGENT_MERGES`, but is off | A yes, because it is a standing permission |
 | The factory picks one of the owner's issues itself, a few times a week | Work goes on when the owner is busy | A yes, after the label has worked on about five issues |
@@ -29,12 +28,21 @@ describe private repositories.
 | A mistake that reviewers catch twice becomes a rule or a test | There are more reviews to learn from |
 | Small code changes merge without the owner, starting with tests and docs | The scorecard shows which kinds of change need no fix |
 
+## Ideas, not decided
+
+- **An AI agent that explores an app like a customer.** It gets a persona and a goal, and looks for bugs
+  and subtle UX problems that no test captures. The owner sees the value but has not committed to it.
+  The architecture is open, and the owner may have opinions on it, so ask before designing or trying it.
+  Claude's suggestions so far: a test copy of the app, a test sign-in, at most five findings that the
+  agent could reproduce, and one trial by hand first.
+
 ## Not planned
 
+- **The scripted browser tests again on a schedule.** They mostly repeat what CI does when code changes.
 - **Work from strangers' issues or comments.** Their text would steer an agent that can push code.
 - **A dashboard.** The scorecard should come to the owner instead.
-- **More kinds of agents,** such as a planner or a manager. One that works and one that reviews is
-  enough.
+- **Agents that manage other agents,** such as a planner or a manager. One that works and one that
+  reviews is enough for making changes. The explorer above would only find work.
 - **Workers that act as the owner on GitHub.** The owner's account is exempt from the rules that hold
   the bots back.
 - **Keys set up without the owner's laptop.** Its passkey prompts prove that the owner approved.
