@@ -1186,16 +1186,16 @@ def landing(monkeypatch, tmp_path):
         return answer if isinstance(answer, str) else json.dumps(answer)
 
     def squash(fields):
-        """Like GitHub: refuse when main has moved, or make a new commit there."""
+        """Like GitHub: put the change on top of main."""
         sha, text = fields["sha"], (fields["commit_title"], fields["commit_message"])
         assert approved == [sha], "main needs an approval of this commit"
         assert fields["merge_method"] == "squash"
-        parent, start = git("rev-parse", "main", cwd=origin), git("rev-parse", f"{sha}^")
-        if parent != start:
-            raise FactoryError("the head branch is not up to date with the base branch")
+        parent = git("rev-parse", "main", cwd=origin)
+        tree = git("merge-tree", "--write-tree", parent, sha, cwd=origin)
         words = ("-m", text[0], "-m", text[1])
-        merged.append(git("commit-tree", f"{sha}^{{tree}}", "-p", parent, *words))
-        real_run("git", "push", "origin", f"{merged[0]}:refs/heads/main", cwd=checkout)
+        merged.append(git("commit-tree", tree, "-p", parent, *words, cwd=origin))
+        git("update-ref", "refs/heads/main", merged[0], cwd=origin)
+        git("fetch", "-q", "origin", "main")
         return merged[0]
 
     monkeypatch.setenv("WORKER_TOKEN", "worker")
@@ -1212,6 +1212,7 @@ def landing(monkeypatch, tmp_path):
     class Landing:
         def __init__(self):
             self.plan, self.update, self.calls, self.git = plan, update, calls, git
+            self.checkout = checkout
 
         def main(self):
             return git("rev-parse", "main", cwd=origin)
@@ -1306,16 +1307,25 @@ def test_a_single_failure_goes_to_the_agent(failing_alone, monkeypatch):
     assert landing.main() == start
 
 
-def move_main(landing):
+def move_main(landing, lockfile=False):
     landing.git("checkout", "-q", "-b", "other", "origin/main")
-    landing.git("commit", "-q", "--allow-empty", "-m", "someone else")
+    if lockfile:
+        with (landing.checkout / "pnpm-lock.yaml").open("a") as file:
+            file.write("# new\n")
+    landing.git("commit", "-q", "-a", "--allow-empty", "-m", "someone else")
     landing.git("push", "-q", "origin", "other:main")
     landing.git("checkout", "-q", "main")
 
 
-def test_a_newer_main_is_never_overwritten(landing, monkeypatch):
+def test_a_newer_main_without_a_new_lockfile_does_not_matter(landing, monkeypatch):
     success = {"conclusion": "success"}
     monkeypatch.setattr(github, "finished_tests", lambda *a: move_main(landing) or success)
+    assert "Merged" in landing.land()
+
+
+def test_a_newer_lockfile_is_never_overwritten(landing, monkeypatch):
+    success = {"conclusion": "success"}
+    monkeypatch.setattr(github, "finished_tests", lambda *a: move_main(landing, True) or success)
     assert "main moved" in landing.land()
     assert landing.git("log", "-1", "--format=%s", "origin/main") == "someone else"
     assert landing.branches() == ["main"]

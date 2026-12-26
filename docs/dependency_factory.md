@@ -35,7 +35,7 @@ switch of their own. While that is off, those updates are left to a person.
 3. **Land** writes the floors again itself, repeats the checks against the registries and opens the
    pull request. When the tests pass, it approves and merges it. If a group fails, it closes the
    pull request and starts a new run that tries each package alone. A package that fails alone goes
-   to the agent. If `main` moved, it stops and leaves the work to the next run. After the merge it
+   to the agent. If `main` got a new lockfile in the meantime, it stops and leaves the work to the next run. After the merge it
    waits for the workflows that run on `main`, and for production to report each service in
    `deploys`. Either can still fail, although the tests passed. The run then fails too, and the
    owner hears about it. GitHub alone would tell only the bot that merged.

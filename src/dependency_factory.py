@@ -347,6 +347,9 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
         )
         approval = ("-f", "event=APPROVE", "-f", f"commit_id={sha}", "-f", f"body={passed}")
         github.as_bot(reviewer, "gh", "api", reviews, *approval)
+        # Git can combine two new lockfiles into one that no package manager would write.
+        if lockfiles.changed(base, github.main_commit()):
+            return moved
         try:
             landed = github.merge(repo, pull, sha, subject, body, reviewer)
         except FactoryError:
