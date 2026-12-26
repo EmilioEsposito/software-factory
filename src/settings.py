@@ -36,6 +36,7 @@ class Agents:
     reviewer: str
     allowed_hosts: list[str]  # what both can reach besides npm, PyPI and the repository
     owner_packages: list[str]  # patterns for the packages that only the owner may change
+    worker_keys: dict[str, list[str]]  # each key for tests, and the hosts that may get it
 
 
 @dataclass

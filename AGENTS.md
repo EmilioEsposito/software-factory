@@ -31,6 +31,9 @@ code cannot show, for people and for coding agents.
 - Only the job for the agents installs packages. `dependency_factory.py`, `logfire_investigate.py`
   and `report_failure.py` have to work with the standard library alone.
 - `report_failure.py` also has to work when the settings are wrong, because it tells the owner so.
+- `src/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
+  1Password stay out of the program that can act as the bots. Update it with
+  `uv lock --script src/read_keys.py --upgrade`.
 - `src/claude.py` is the only file that knows the platform behind an agent. A second platform gets a
   file of its own, as `src/codex.py` and `src/claude_gha.py` are, with a class that fits `Platform` in
   `src/agents.py`, and one line in `PLATFORMS` in `src/factory_agent.py`.

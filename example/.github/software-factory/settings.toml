@@ -16,6 +16,7 @@ worker = "claude"
 reviewer = "claude"
 allowed_hosts = ["nodejs.org"]
 owner_packages = ["auth(?!or)", "jose", "jwt", "twilio"]
+worker_keys = {} # Such as { CLERK_SECRET_KEY = ["api.clerk.com"] }, for a test account
 
 [errors]
 project = "octocat/example"

@@ -185,7 +185,7 @@ def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa
     assert set(github_tools["allowed_tools"]) == names and web["mode"] == "disabled"
     assert agent["multi_agent"] == {"enabled": False}
     # The same hosts as on Claude, so not GitHub.
-    network = claude.ENVIRONMENT["config"]["networking"]
+    network = claude.environment("reviewer")["config"]["networking"]
     assert place["network"] == {
         "access": "restricted",
         "allowed_domains": network["allowed_hosts"],

@@ -2,7 +2,8 @@
 
 Anthropic runs the model and gives each session a container of its own. Neither the model nor the
 code in that container is given a GitHub token. Anthropic keeps the tokens outside and adds them to
-what leaves: one to what Git sends, one to the calls of GitHub's tools.
+what leaves: one to what Git sends, one to the calls of GitHub's tools. It does the same with the
+keys that the worker's tests may use, and the container has only a stand-in for each.
 
 Another platform needs a module like this one, with a class that fits `Platform` in agents.py. It
 goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
@@ -15,7 +16,7 @@ import os
 import time
 
 import github
-from agents import DONE, Bot, identity, instructions
+from agents import DONE, Bot, hosts_for, identity, instructions
 from settings import SETTINGS
 
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
@@ -73,22 +74,36 @@ def definition(kind: str, repo: str) -> dict:
     }
 
 
-ENVIRONMENT = {
-    "name": "software-factory",
-    "config": {
-        "type": "cloud",
-        "networking": {
-            "type": "limited",  # to these hosts, the repository and GitHub's tools
-            "allow_mcp_servers": True,
-            "allowed_hosts": [
-                "registry.npmjs.org",
-                "pypi.org",
-                "files.pythonhosted.org",
-                *SETTINGS.agents.allowed_hosts,
-            ],
+def environment(kind: str) -> dict:
+    """The container, and what it can reach. With keys, the worker gets one of its own."""
+    alone = kind == "worker" and SETTINGS.agents.worker_keys
+    return {
+        "name": "software-factory-worker" if alone else "software-factory",
+        "config": {
+            "type": "cloud",
+            "networking": {
+                "type": "limited",  # to these hosts, the repository and GitHub's tools
+                "allow_mcp_servers": True,
+                "allowed_hosts": [
+                    "registry.npmjs.org",
+                    "pypi.org",
+                    "files.pythonhosted.org",
+                    *hosts_for(kind),
+                ],
+            },
         },
-    },
-}
+    }
+
+
+def hidden(name: str, key: str) -> dict:
+    """A key that the container never sees, only a stand-in in the variable with this name."""
+    return {
+        "type": "environment_variable",
+        "secret_name": name,
+        "secret_value": key,
+        "networking": {"type": "limited", "allowed_hosts": SETTINGS.agents.worker_keys[name]},
+        "injection_location": {"header": True, "body": False},
+    }
 
 
 def sign_in():
@@ -133,16 +148,36 @@ class Agent:
         "ANTHROPIC_SERVICE_ACCOUNT_ID",
         "ANTHROPIC_WORKSPACE_ID",
     )
+    HIDES_KEYS = True  # from the container, which gets a stand-in for each
 
-    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
+    def __init__(
+        self,
+        kind: str,
+        bot: Bot,
+        commit: str,
+        title: str,
+        text: str,
+        cents: int,
+        keys: dict[str, str] | None = None,
+    ):
         self.kind, self.bot, self.last_stop = kind, bot, None
-        self.client = client = sign_in()
+        self.client = sign_in()
+        self.vault = self.client.beta.vaults.create(display_name=title[:200]).id
+        try:
+            self.start(commit, title, text, cents, keys or {})
+        except BaseException:
+            self.close()  # nobody else knows this vault, and a key in it would stay valid
+            raise
+
+    def start(self, commit: str, title: str, text: str, cents: int, keys: dict[str, str]) -> None:
+        client, kind, bot = self.client, self.kind, self.bot
         for_git, for_tools = self.new_tokens()
-        self.vault = client.beta.vaults.create(display_name=title[:200]).id
         access = {"type": "static_bearer", "mcp_server_url": GITHUB_TOOLS["url"]}
         self.credential = client.beta.vaults.credentials.create(
             vault_id=self.vault, auth={**access, "token": for_tools}
         ).id
+        for name, key in keys.items():
+            client.beta.vaults.credentials.create(vault_id=self.vault, auth=hidden(name, key))
         repository = {
             "type": "github_repository",
             "url": f"https://github.com/{bot.repo}",
@@ -151,7 +186,7 @@ class Agent:
         }
         self.id = client.beta.sessions.create(
             agent=sync(client.beta.agents, definition(kind, bot.repo)).id,
-            environment_id=sync(client.beta.environments, ENVIRONMENT).id,
+            environment_id=sync(client.beta.environments, environment(kind)).id,
             title=title,
             resources=[repository],
             vault_ids=[self.vault],
@@ -232,5 +267,5 @@ class Agent:
         return " ".join(self.last_message().split())[:500] or "it said nothing"
 
     def close(self) -> None:
-        """Delete Anthropic's copy of the token for GitHub's tools."""
+        """Delete Anthropic's copy of the token for GitHub's tools, and of the keys."""
         self.client.beta.vaults.delete(self.vault)

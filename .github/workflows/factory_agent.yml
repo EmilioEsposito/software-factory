@@ -14,12 +14,15 @@ on:
         description: What to do, and how to know that it is done
         type: string
         required: true
-    # Only for Apps that sign in with a key. They come from the caller's environment `factory`,
-    # but only if the caller also names them.
+    # They come from the caller's environment `factory`, but only if the caller also names them. The
+    # first two are for Apps that sign in with a key.
     secrets:
       FACTORY_APP_PRIVATE_KEY:
         required: false
       REVIEWER_APP_PRIVATE_KEY:
+        required: false
+      # Only for `worker_keys`. It reads them from 1Password.
+      OP_SERVICE_ACCOUNT_TOKEN:
         required: false
       # Only for a reviewer on `claude-gha`. It is paid with somebody's Claude plan.
       CLAUDE_CODE_OAUTH_TOKEN:
@@ -89,6 +92,7 @@ jobs:
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           REVIEWER_APP_CLIENT_ID: ${{ vars.REVIEWER_APP_CLIENT_ID }}
           REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}

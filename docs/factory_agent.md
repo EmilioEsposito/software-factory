@@ -96,6 +96,10 @@ calls of GitHub's tools. With Git, the reviewer can only read. Code in the worke
 still push while that token lasts, so [rules on GitHub](setup.md#the-rules-for-branches) limit it to
 branches of the factory.
 
+The same holds for [keys that the worker's tests need](setup.md#keys-for-the-workers-tests), if the
+repository has any. The program reads them from 1Password, in a process of its own, and the container
+gets a stand-in.
+
 ## What waits for the owner
 
 | What | Where to change it |
@@ -166,9 +170,11 @@ to give them orders (prompt injection). So nothing here relies on one agent beha
 - The checks of the pull request run its own scripts before anybody has read them. So they get no
   keys, and it gets no preview. [Each repository has to see to that](setup.md#no-keys-for-the-bots-code).
 
-Two risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
-reaches production. And the job that can act as the bots uses a few Python packages from `uv.lock`,
-such as those that sign in to Anthropic and OpenAI. They are locked by hash.
+Three risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
+reaches production. The job that can act as the bots uses a few Python packages from `uv.lock`, such
+as those that sign in to Anthropic and OpenAI. They are locked by hash. And a tricked worker cannot
+read a key for tests, but it can use it, and could send out what the service answers. So the account
+of such a key should hold nothing of value.
 
 ## Adding a kind of work
 

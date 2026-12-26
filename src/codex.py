@@ -94,6 +94,7 @@ class Agent:
 
     ROLES = ("reviewer",)
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
+    HIDES_KEYS = False
 
     def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
         self.kind, self.limit = kind, cents
