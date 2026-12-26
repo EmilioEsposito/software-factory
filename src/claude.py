@@ -4,7 +4,7 @@ Anthropic runs the model and gives each session a container of its own. Neither 
 code in that container is given a GitHub token. Anthropic keeps the tokens outside and adds them to
 what leaves: one to what Git sends, one to the calls of GitHub's tools.
 
-Another platform needs a module like this one, with a class `Agent` that has the same methods. It
+Another platform needs a module like this one, with a class that fits `Platform` in agents.py. It
 goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
 """
 
@@ -125,6 +125,14 @@ def budget(cents: int) -> dict:
 
 class Agent:
     """The worker or a reviewer, at work in its container."""
+
+    ROLES = ("worker", "reviewer")
+    NEEDS = (
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_ORGANIZATION_ID",
+        "ANTHROPIC_SERVICE_ACCOUNT_ID",
+        "ANTHROPIC_WORKSPACE_ID",
+    )
 
     def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
         self.kind, self.bot, self.last_stop = kind, bot, None

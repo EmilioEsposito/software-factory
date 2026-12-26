@@ -7,6 +7,7 @@ import os
 import time
 import urllib.request
 from pathlib import Path
+from typing import Protocol
 
 import github
 from settings import FOLDER, SETTINGS, FactoryError
@@ -39,6 +40,37 @@ def identity(audience: str) -> str:
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)["value"]
+
+
+class Platform(Protocol):
+    """What a platform's class needs. An object of it is one agent, which starts at once.
+
+    Everything that the agent does on GitHub has to come from the bot that it gets here. A platform
+    that acts there as a person cannot take part, because the rules for `main` count on the bots.
+    """
+
+    ROLES: tuple[str, ...]  # "worker", "reviewer" or both
+    NEEDS: tuple[str, ...]  # the variables and secrets that it cannot work without
+
+    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
+        """Start on this commit of `main`. The platform itself stops the agent at `cents`."""
+
+    def finish(self) -> str:
+        """Wait until the agent stops, and return DONE or why it stopped early."""
+
+    def wake(self, text: str, cents: int) -> str:
+        """Send the agent a message, and wait again. Only a worker needs this."""
+
+    def cents(self) -> int:
+        """What it cost so far, or its limit when the platform cannot say."""
+
+    def last_message(self) -> str: ...
+
+    def last_words(self) -> str:
+        """The start of its last message, on one line."""
+
+    def close(self) -> None:
+        """Delete what the platform should not keep, such as tokens."""
 
 
 class Bot:

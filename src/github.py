@@ -10,13 +10,13 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from settings import SETTINGS, FactoryError
+import settings
+from settings import FactoryError
 
 AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
 # GitHub ended these runs before their first job, for example because the agents were switched off.
 NEVER_RAN = ("skipped", "startup_failure")
-LANDED = "Merged and deployed" if SETTINGS.deploys else "Merged"
 
 
 def run(*command: str, cwd: Path | None = None, env: dict | None = None) -> str:
@@ -113,15 +113,19 @@ def merge(repo: str, pull: str, sha: str, subject: str, body: str, token: str) -
     return wait_for(merged, minutes=2)  # GitHub can need a moment to count finished checks.
 
 
+def landed(pull: str) -> str:
+    return f"{'Merged and deployed' if settings.SETTINGS.deploys else 'Merged'} {pull}"
+
+
 def deployed(repo: str, sha: str) -> str:
     """Wait until each production service has a status for this commit. Railway sets one."""
 
     def reported():
         status = json.loads(run("gh", "api", f"repos/{repo}/commits/{sha}/status"))
         states = {item["context"]: item["state"] for item in status["statuses"]}
-        if all(states.get(name) == "success" for name in SETTINGS.deploys):
+        if all(states.get(name) == "success" for name in settings.SETTINGS.deploys):
             return "succeeded"
-        if any(states.get(name) in ("failure", "error") for name in SETTINGS.deploys):
+        if any(states.get(name) in ("failure", "error") for name in settings.SETTINGS.deploys):
             # Railway also reports an error here when a newer push cancels this deploy.
             return "succeeded" if main_commit() != sha else "failed"
         return None
@@ -234,5 +238,11 @@ def ask_for_help(repo: str, run_id: str, *reasons: str) -> None:
     if issues:
         run("gh", "issue", "comment", str(issues[0]["number"]), "--repo", repo, "--body", body)
     else:
-        texts = ("--title", title, "--body", body, "--assignee", SETTINGS.owner)
-        run("gh", "issue", "create", "--repo", repo, *texts)
+        create = ("gh", "issue", "create", "--repo", repo, "--title", title, "--body", body)
+        owner = settings.owner()
+        try:
+            run(*create, *(("--assignee", owner) if owner else ()))
+        except FactoryError:
+            if not owner:
+                raise
+            run(*create)  # GitHub refuses the whole issue if it cannot assign that name.

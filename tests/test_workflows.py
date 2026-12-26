@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import claude_gha
 import dependency_factory
 import factory_agent
 import github
@@ -159,13 +160,17 @@ def test_the_job_that_holds_the_keys():
     assert install["run"] == "uv sync --locked --no-dev --project ../factory"
     python = '"$GITHUB_WORKSPACE/factory/.venv/bin/python"'
     assert task["run"] == f"{python} ../factory/src/factory_agent.py"
-    code = "".join((SOURCE / name).read_text() for name in ("factory_agent.py", "claude.py"))
+    code = "".join(
+        (SOURCE / name).read_text() for name in ("factory_agent.py", "claude.py", "codex.py")
+    )
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
-    needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))} - {"REASON"}
+    needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
     keys = {name.replace("CLIENT_ID", "PRIVATE_KEY") for name in apps}
-    assert needed | apps | keys | {"FACTORY_AGENT_MERGES", "GH_TOKEN"} == set(task["env"])
+    needed |= {claude_gha.KEY, "FACTORY_AGENT_MERGES", "GH_TOKEN"}
+    assert needed | apps | keys == set(task["env"])
     assert failed["if"] == "${{ failure() }}"
-    assert failed["run"] == "python ../factory/src/factory_agent.py --failed"
+    assert failed["run"] == "python ../factory/src/report_failure.py"
+    assert failed["env"]["REASON"] == "${{ steps.task.outputs.reason }}"
     # The last step still has to run when the time is over.
     assert int(task["timeout-minutes"]) + 15 < int(job["timeout-minutes"]) <= 360
 

@@ -33,8 +33,8 @@ your repository
 
 [example](example) has all of these files, and [the setup guide](docs/setup.md) has the steps.
 
-Only the code is shared. Each repository has its own bots, rules and Claude workspace with a monthly
-limit, so a mistake in one repository cannot spend the money or use the bots of another.
+Only the code is shared. Each repository has its own bots, rules and accounts for the agents, with a
+monthly limit, so a mistake in one repository cannot spend the money or use the bots of another.
 
 Each workflow names one exact commit of this repository. A change here reaches a repository only
 when somebody changes that commit there, and reverting that one line brings back the version before
@@ -54,10 +54,12 @@ it.
 | --- | --- |
 | [dependency_factory.py](src/dependency_factory.py) | Picks the routine updates, makes them and merges them |
 | [factory_agent.py](src/factory_agent.py) | Takes one task from its first message to the merge |
+| [report_failure.py](src/report_failure.py) | Tells the owner when a task stopped, also because of a mistake in the settings |
 | [logfire_investigate.py](src/logfire_investigate.py) | Finds the next error for the agent |
 | [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
 | [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
-| [agents.py](src/agents.py), [claude.py](src/claude.py) | What an agent is on any platform, and on Claude Managed Agents |
+| [agents.py](src/agents.py), [claude.py](src/claude.py), [codex.py](src/codex.py), [claude_gha.py](src/claude_gha.py) | What an agent is on any platform, on Claude Managed Agents, on Codex, and with Claude Code in the job itself |
+| [packages.py](src/packages.py) | Unpacks packages for a reviewer that has no commands |
 | [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
 
 ## Working on it

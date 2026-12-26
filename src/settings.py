@@ -4,6 +4,7 @@ Every program runs in the folder of that repository. The file needs each name be
 other, because a typing error could otherwise switch off a rule without a word.
 """
 
+import re
 import tomllib
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date
@@ -72,6 +73,33 @@ def read(kind, value, where: str):
     return value
 
 
-SETTINGS = read(
-    Settings, tomllib.loads((FOLDER / "settings.toml").read_text()), str(FOLDER / "settings.toml")
-)
+def load() -> Settings:
+    path = FOLDER / "settings.toml"
+    try:
+        found = tomllib.loads(path.read_text())
+    except (OSError, ValueError) as error:  # ValueError is also a mistake in the TOML
+        raise FactoryError(f"{path} cannot be read: {error}")
+    return read(Settings, found, str(path))
+
+
+def __getattr__(name: str):
+    """Read the file when a program first asks for SETTINGS.
+
+    A mistake in it still stops the program there. But `report_failure.py` has to get past it, to
+    tell the owner.
+    """
+    if name != "SETTINGS":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = load()
+    return globals()[name]
+
+
+def owner() -> str | None:
+    """The person who decides, also when another line of the file has a mistake."""
+    try:
+        return load().owner
+    except FactoryError:
+        path = FOLDER / "settings.toml"
+        text = path.read_text(errors="replace") if path.is_file() else ""
+        line = re.search(r"""^owner\s*=\s*["']([\w-]+)["']""", text, re.MULTILINE)
+        return line and line[1]
