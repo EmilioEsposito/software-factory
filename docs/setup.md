@@ -20,8 +20,9 @@ Nothing merges, runs an agent or costs money until the last step.
 
 Copy [example/.github](../example/.github) and change each file:
 
-- **The three workflows**: put the newest commit of this repository after each `@`, and the version
-  of uv that your repository uses after `uv_version`. Keep the names of the files, because the
+- **The three workflows**: put the version of uv that your repository uses after `uv_version`.
+  They run the newest code of this repository. Put a commit after each `@` instead of `main` if you
+  would rather choose when to update. Keep the names of the files, because the
   factory looks up its earlier runs by them.
 - **`settings.toml`**: see [below](#settings).
 - **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/prompts). The

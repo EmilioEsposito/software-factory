@@ -36,9 +36,9 @@ your repository
 Only the code is shared. Each repository has its own bots, rules and accounts for the agents, with a
 monthly limit, so a mistake in one repository cannot spend the money or use the bots of another.
 
-Each workflow names one exact commit of this repository. A change here reaches a repository only
-when somebody changes that commit there, and reverting that one line brings back the version before
-it.
+Each workflow runs the code on `main` here. A change reaches every repository with its next run, and
+so does reverting it. A repository can stay on an older version by putting its commit after the `@`
+in its workflows.
 
 ## What is where
 

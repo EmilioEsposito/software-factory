@@ -193,7 +193,7 @@ def test_the_example_calls_each_workflow_correctly(lane):
     assert config["permissions"] == {} and config["cache-mode"] == "none"
     (job,) = config["jobs"].values()
     ours = f"EmilioEsposito/software-factory/.github/workflows/{lane}.yml"
-    assert re.fullmatch(rf"{re.escape(ours)}@[0-9a-f]{{40}}", job["uses"])
+    assert job["uses"] == f"{ours}@main"
     required = {name for name, about in needs["inputs"].items() if about.get("required") == "true"}
     assert required <= job["with"].keys() <= needs["inputs"].keys()
     # A secret of the environment arrives only if the caller names it, although it is empty there.
