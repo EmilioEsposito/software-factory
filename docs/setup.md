@@ -20,7 +20,7 @@ Nothing merges, runs an agent or costs money until the last step.
 
 Copy [example/.github](../example/.github) and change each file:
 
-- **The three workflows**: put the version of uv that your repository uses after `uv_version`.
+- **The four workflows**: put the version of uv that your repository uses after `uv_version`.
   They run the newest code of this repository. Put a commit after each `@` instead of `main` if you
   would rather choose when to update. Keep the names of the files, because the
   factory looks up its earlier runs by them.
@@ -31,6 +31,8 @@ Copy [example/.github](../example/.github) and change each file:
 - **`prepare.sh`**: it runs in the jobs `resolve`, `task` and `investigate`, for example to change
   which certificates a job trusts. It never runs in the job that merges routine updates.
 - **`CODEOWNERS`**: every file needs you, except the ones that only list versions.
+
+Then create [the label for issues](issue_task.md#setting-it-up).
 
 ### Settings
 
@@ -270,6 +272,6 @@ Each line is a repository variable. Watch the result of one before you set the n
 
 ## A new version
 
-Change the commit in all three workflows of the repository, in one pull request. Compare them with
+Change the commit in all four workflows of the repository, in one pull request. Compare them with
 [the example](../example/.github/workflows) at that commit first, because GitHub does not start a run
 that lacks an input or a permission. If something breaks, revert it.

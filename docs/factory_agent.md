@@ -6,8 +6,8 @@ account of its own. When they cannot agree, or the change touches something sens
 decides.
 
 The [dependency factory](dependency_factory.md) sends it updates that need a code change, and
-[another workflow](logfire_investigate.md) sends it errors from production. You can also start it
-with any task you like.
+[another workflow](logfire_investigate.md) sends it errors from production. You can also give it
+[one of your issues](issue_task.md) with a label, or start it with any task you like.
 
 ```mermaid
 flowchart TB
@@ -199,7 +199,7 @@ gh workflow run factory_agent.yml -f title="Title of the pull request" -f task="
 ```
 
 If strangers can write part of the text, as in a public issue, have a person approve the task first.
-Both triggers here avoid this. The dependency factory copies only facts from an alert: its number
+The triggers here avoid this. An [issue](issue_task.md) counts only if the owner wrote it. The dependency factory copies only facts from an alert: its number
 and severity, the package, the lockfile, the affected versions and the first fixed one. It leaves
 out the text, because strangers write that. The trigger for errors uses only
 [facts about the error](logfire_investigate.md).

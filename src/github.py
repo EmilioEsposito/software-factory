@@ -213,9 +213,13 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
             ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *errors)
         return None
     title, task = waiting[0]
+    start_agent(repo, title, task)
+    return title
+
+
+def start_agent(repo: str, title: str, task: str) -> None:
     texts = ("-f", f"title={title}", "-f", f"task={task}")
     run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
-    return title
 
 
 def ask_for_help(repo: str, run_id: str, *reasons: str) -> None:
