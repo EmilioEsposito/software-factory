@@ -208,7 +208,15 @@ OpenAI then gets a copy of the repository for each review. This also needs no AP
    [OpenAI describes](https://developers.openai.com/api/docs/guides/workload-identity-federation/github-actions).
 3. Map it to a service account of that project. The mapping should need these claims: the same `sub`
    as in the rule for Anthropic, `ref` with `refs/heads/main`, and `event_name` with
-   `workflow_dispatch`. The account has to run agents, use models, and write vaults and files.
+   `workflow_dispatch`. Make the account in the same form, because the other form for a
+   service account also makes an API key. Restrict its permissions to these:
+
+   | Permission | Value |
+   | --- | --- |
+   | Agents, Vaults, Files | Write |
+   | List models | Read |
+   | Model capabilities > Responses | Write |
+
 4. Save the two IDs as the repository variables `OPENAI_IDENTITY_PROVIDER_ID` and
    `OPENAI_SERVICE_ACCOUNT_ID`. They are not secrets.
 5. Write `reviewer = "codex"` in `settings.toml`. To go back, write `claude` again.
