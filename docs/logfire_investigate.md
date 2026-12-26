@@ -1,9 +1,9 @@
 # Errors from production
 
 Twice a day, [this workflow](../.github/workflows/logfire_investigate.yml) looks for errors in
-Logfire and gives one of them to the [factory agent](factory_agent.md). The agent looks for the
-cause and opens a pull request with a fix, or says that there is nothing to do. A change to code
-waits for the owner.
+Logfire and gives all that are not settled yet to one session of the
+[factory agent](factory_agent.md). The agent decides which matter most, fixes those in a pull request,
+and gives a reason for each of the others. A change to code waits for the owner.
 
 It does not replace an alert. Logfire can still tell a person about an error within minutes.
 
@@ -14,8 +14,9 @@ It gets facts about an error, and never its text:
 | Fact | Example |
 | --- | --- |
 | What went wrong | `sqlalchemy.exc.OperationalError`, status `400` from `api.example.com`, or an argument that a tool refused, without its value |
-| Where | The line of code, and the route, the scheduled job or the AI tool |
-| When and how often | The last time, the number of times, and the longest that it took |
+| Where | The line of code, and the route, the scheduled job, the AI tool or the event that the program logged. Also the service, if the settings name several |
+| When and how often | The first and the last time, how often in the last week and the last day, and the longest that it took |
+| What happened around it | If the same tool worked later in the same request or job, and if another version was starting within a minute |
 | In which code | The commit that production ran the last time |
 
 The text of an error can hold private data, such as a customer's message. It can also hold words
@@ -28,43 +29,88 @@ Some names can come from outside, so they count only if the code of the reposito
 
 | Name | How a stranger could choose it |
 | --- | --- |
-| A tool, or an argument | An AI model can invent one, for example because a message told it to |
+| A tool, an argument, an event or the ID of a job | An AI model can invent one, for example because a message told it to |
 | The host that answered | A browser picks the one that takes its notifications |
 | A line of the code | The text of an error can hold a line that looks like one |
 
 Logfire can also copy a caller's `baggage` header onto the records, so production should not read
 that header.
 
-Some errors cannot be explained from facts alone. The agent then does not guess. It says what to
-look for in Logfire, and the issue "Software factory needs help" passes that on to the owner. The
-run that it links to has the link to the error.
+Some errors cannot be explained from facts alone. If such an error did harm, the agent does not
+guess. It says what to look for in Logfire, and the issue "Software factory needs help" passes that on
+to the owner. "Errors from production" has the link to the error.
 
-## Which error comes next
+## What it decides
 
-- All errors of one request or one scheduled job are one task, because one often causes the next.
-  The scheduler and the web server log an exception a second time, and that is no new task.
-- The error that began first comes first. Each run gives the agent one, so the others wait for the
-  next run, up to 7 days.
-- While five pull requests of the agent are open, a run starts nothing. It lists the errors that
-  wait in the issue "Software factory needs help".
-- Each task is given once in 30 days, unless the error comes back. A run that GitHub skipped because
-  the agents were off does not count.
-- Only production counts. An error without a route, a job, a tool or a line of code is left out,
-  because there is nothing to look at.
+The agent reads the code behind every error before it fixes one. Harm comes first, then what goes on or
+grows. Age and count alone decide nothing. Every error gets one of these, with a reason:
+
+| Decision | When | When a session gets the error again |
+| --- | --- | --- |
+| Fixed | A pull request of the agent fixes it, or something else already does | It happens again in production with that code live |
+| To fix next | It needs a fix, but not in this pull request | The next run |
+| Wait and see | It did little harm, and the facts are too thin | It happens again |
+| Nobody has to act | The code deals with it, or it did no harm | It gets three times as frequent, and at least 5 a week |
+| You have to look | It did harm or could, and only the text in Logfire can say why | Never. The issue "Software factory needs help" has it |
+
+**The issue "Errors from production"** in the repository lists the decisions of the last 30 days with
+their reasons. There is one in each repository, and it stays open. The program reads it back in the
+next run, so it is also the factory's memory. It asks the owner for nothing.
+
+The issue is only a pointer, because everybody can read it if the repository is public. It has the short
+name of an error, a reason of at most 100 characters, and two links that only the owner can open: the error in
+Logfire, and the session of the agent. What an error did to people is only in the session. A run that
+fails shows the link in place of the agent's words.
+
+**Up to three small fixes can share a pull request,** also when they have nothing to do with each other. Each
+one has a commit and a test of its own. A fix that is large, uncertain or sensitive goes alone. If one of
+several gets stuck in the tests or the review, the agent takes it out and the others go on. To undo one
+after a squash merge, take its commit from the pull request:
+
+```bash
+git fetch origin refs/pull/<number>/head
+git show <commit> | git apply --reverse
+```
+
+**The agent can start copies of itself** to look into several errors at once, and decides itself if that
+helps. [What a copy can do](factory_agent.md#copies-of-the-worker) has the limits.
+
+### What stays in code
+
+The agent chooses the order and the reasons. It does not choose these:
+
+- A session costs at most what any [task](factory_agent.md) may.
+- A run starts nothing while an agent is at work, or while five pull requests of the agent are open. In
+  the second case, the errors that wait are listed in "Software factory needs help".
+- An error that three sessions leave unfinished goes to the owner.
+- A session gets at most 20 errors. The rest wait for the next run.
+- Only production counts. An error without a route, a job, a tool or a line of code is left out, because
+  there is nothing to look at. The summary of the run says how many there were.
+
+If no error is new or due, no session starts and nothing is spent.
+
+### Where this comes from
+
+- Google's SRE book tells whoever is on call to judge the impact first and to
+  [stop the bleeding before looking for the cause](https://sre.google/sre-book/effective-troubleshooting/).
+  It also warns that two things at the same time need not have one cause.
+- Sentry brings an ignored error back [when it gets much more frequent](https://docs.sentry.io/product/issues/states-triage/),
+  and one that was fixed when it happens again.
+- Anthropic's own on-call agent [keeps a log of each incident](https://claude.com/blog/ai-ci-cd-on-call)
+  and reads it before the next one, and people approve each of its fixes.
 
 ## When an error comes back
 
-A fix can miss the cause, and "nothing to do" can be wrong. So an error that happens again gets one
-more try, as a task whose title starts with `Again:`. It counts only if production already ran the
-code that should have stopped it:
+A fix can miss the cause. So an error that was fixed gets another session if it happens again, but only
+if production already ran the code that should have stopped it:
 
 | What the agent did | What production has to run |
 | --- | --- |
 | Opened a pull request | That pull request, merged |
-| Said that there is nothing to do | The code that it looked at, and what was merged of the agents' pull requests that were open then, because one of those can be the reason |
+| Said that something else fixes it | The code that it looked at, and what was merged of the agents' pull requests that were open then, because one of those can be the reason |
 
 If a second merged fix does not stop the error either, the issue "Software factory needs help" gives
-it to the owner.
+it to the owner. If the owner closes a pull request without merging it, its errors stay settled.
 
 Nothing watches production right after a deploy, because most errors are too rare to show up again
 that soon. The commit of the error says if the fix was live, however long that takes. Production
@@ -73,7 +119,9 @@ sends it to Logfire as `service_version`. Without it, no error counts as back.
 ## Operating it
 
 - **See what it would do:** `gh workflow run logfire_investigate.yml -f dry_run=true`. The run's
-  summary lists the tasks and the errors that the agents have had, and the agent gets none.
+  summary has the task that a session would get and the errors that are settled, and no session starts.
+- **Look at an error again:** delete its row and its entry in the hidden comment of the issue "Errors from
+  production", or delete the issue to start over.
 - **Turn it off:** `gh workflow disable logfire_investigate.yml`.
 - **Its key:** `LOGFIRE_GHA_TOKEN`, a Logfire read token, in the GitHub environment
   `logfire-routine`, which only `main` can use. The key can read all text in Logfire, so the agents

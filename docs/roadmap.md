@@ -17,6 +17,8 @@ that tests and AI reviewers check, because a person who approves everything only
 ## Works now
 
 - [A label gives an issue to the agents](issue_task.md).
+- [The agent triages the errors from production](logfire_investigate.md#what-it-decides): it sees all of
+  them, decides what to fix first, and can fix several small ones together.
 - [A scorecard](scorecard.md) shows how well the factory does.
 - [Risk ratings](risk.md) collect what the factory needs to know before code can merge alone. They only
   observe.
@@ -50,7 +52,7 @@ that tests and AI reviewers check, because a person who approves everything only
 - **Work from strangers' issues or comments.** Their text would steer an agent that can push code.
 - **A dashboard.** The scorecard should come to the owner instead.
 - **Agents that manage other agents,** such as a planner or a manager. One that works and one that
-  reviews is enough for making changes. The explorer above would only find work.
+  reviews is enough for making changes. The worker can start copies of itself, but it stays in charge. The explorer above would only find work.
 - **Workers that act as the owner on GitHub.** The owner's account is exempt from the rules that hold
   the bots back.
 - **Keys set up without the owner's laptop.** Its passkey prompts prove that the owner approved.

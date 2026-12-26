@@ -44,6 +44,22 @@ AGENTS = {
 }
 
 
+# The worker can start copies of itself, for example to look into several errors at once. A copy has
+# the same instructions, tools and container, and its cost counts towards the session's limit. The
+# worker cannot make up an agent of another kind, or start a workflow, which can have far more agents.
+# To take this back, send None. Anthropic keeps what an update leaves out.
+COPIES = {
+    "type": "multiagent_20261001",
+    "subagents": {
+        "type": "enabled",
+        "inline_agents": {"type": "disabled"},
+        "predefined_agents": [{"type": "self"}],
+    },
+    "workflows": {"type": "disabled"},
+    "advisor": {"type": "disabled"},
+}
+
+
 def definition(kind: str, repo: str, model: str) -> dict:
     """An agent as Anthropic stores it. The two differ in their prompt and their GitHub tools."""
     name, *on_github = AGENTS[kind]
@@ -71,6 +87,7 @@ def definition(kind: str, repo: str, model: str) -> dict:
                 "configs": allow("auto", *on_github),
             },
         ],
+        "multiagent": COPIES if kind == "worker" else None,
     }
 
 
@@ -198,8 +215,8 @@ class Agent:
             initial_events=[message(text)],
         ).id
         workspace = f"workspaces/{os.environ['ANTHROPIC_WORKSPACE_ID']}"
-        link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
-        github.report(f"The {kind} is at work: {link}")
+        self.link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
+        github.report(f"The {kind} is at work: {self.link}")
 
     def new_tokens(self) -> tuple[str, str]:
         """One for Git and one for GitHub's tools."""
@@ -232,12 +249,13 @@ class Agent:
 
     def wait(self) -> str:
         events = self.client.beta.sessions.events
-        stops = ["session.status_idle", "session.status_terminated"]
+        # The session can be idle for a moment before a copy's report wakes the worker again.
+        states = ["session.status_running", "session.status_idle", "session.status_terminated"]
         deadline = time.monotonic() + MAX_MINUTES * 60
         while time.monotonic() < deadline:
             time.sleep(20)
-            last = next(iter(events.list(self.id, types=stops, order="desc", limit=1)), None)
-            if last is None or last.id == self.last_stop:
+            last = next(iter(events.list(self.id, types=states, order="desc", limit=1)), None)
+            if last is None or last.id == self.last_stop or last.type == states[0]:
                 continue
             self.last_stop = last.id
             if last.type == "session.status_terminated":

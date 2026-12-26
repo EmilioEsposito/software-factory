@@ -8,7 +8,8 @@
 
 A problem in step 2 or 3 goes back to the worker, twice at most. In the end this program merges the
 change, or asks the owner on the pull request. Without a pull request, the run fails and opens an
-issue, unless the task offers to end with `Nothing to do:`. docs/factory_agent.md has the picture.
+issue, unless the task offers to end with `Nothing to do:` or was a list of errors from production
+(triage.py), which the worker decides about one by one. docs/factory_agent.md has the picture.
 
 The agents (agents.py) run in the cloud of a platform, such as Anthropic's (claude.py), and each one
 is its own bot on GitHub. This program runs in GitHub Actions. It holds the keys of both bots, so it
@@ -31,6 +32,7 @@ import codex
 import github
 import lockfiles
 import scorecard
+import triage
 from agents import DONE, Bot, Platform, worker_keys
 from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
@@ -97,23 +99,37 @@ class Task:
         self.verdict, self.reviewed = None, None
         # If the worker added to an older pull request, the last commit from before this task
         self.earlier = None
+        # The errors from production that the worker has to decide about, and what it decided
+        self.record, self.errors, self.decided = None, {}, {}
+        if title.startswith(triage.TASK):
+            self.record = triage.Record(self.repo)
+            self.errors = self.record.of_task(title)
 
     def run(self) -> str:
         """Do the task, and return the line to report."""
         name, before = self.bots["worker"].name, self.open_pulls()
+        start = triage.now()
+        base = github.run("git", "rev-parse", "HEAD")
+        called = "a title that names what it fixes" if self.errors else "the title of this task"
         worker = self.start(
             "worker",
-            github.run("git", "rev-parse", "HEAD"),
+            base,
             self.title,
             f"# {self.title}\n\n{self.text}\n\n# Where it goes\n\n"
             f"Commit as `{name} <{name}@users.noreply.github.com>` and push to the new branch "
             f"`{self.branch}`. Then open a draft pull request from it to `main` in `{self.repo}`, "
-            f"with the title of this task.{self.offer(before)}",
+            f"with {called}.{self.offer(before)}",
         )
         stopped = worker.finish()
+        self.listen(worker)
         self.follow(worker, before)
-        if not (pull := self.find_pull()):
-            said = worker.last_words()
+        pull = self.find_pull()
+        known = {"start": start, "sha": base, "session": worker.link}
+        self.write_down(pull, known)  # already now, because the rest can take hours or fail
+        if not pull:
+            if self.decided and stopped == DONE:
+                return f"{NOTHING} no error needs a change now. {self.record.link}"
+            said = self.last_words(worker)
             nothing = NOTHING in self.text and said.lstrip("*`").startswith(NOTHING)
             if nothing and stopped == DONE:
                 return said
@@ -128,12 +144,53 @@ class Task:
                 reasons.append("the agents may not merge anything yet (`FACTORY_AGENT_MERGES`)")
         except FactoryError as error:  # The owner can still use what is there.
             reasons = [str(error)]
+        self.write_down(pull, known)  # a fix can have been taken out since
         if not (pull := self.find_pull()):
             return f"Somebody closed or merged {link}, so this task is over."
         if self.commit not in (None, pull["head"]["sha"]):
             reasons.append("it has a newer commit, which nobody checked")
         self.on_github("worker", "pr", "ready", link)
-        return self.ask_owner(pull, reasons) if reasons else self.merge(link)
+        return self.ask_owner(pull, reasons) if reasons else self.merge(pull)
+
+    # The errors from production
+
+    def listen(self, worker) -> str:
+        """Take the decisions out of the worker's last message, and return the rest of it."""
+        said = worker.last_message()
+        if not self.errors:
+            return said
+        said, decided = triage.read_list(said, max(self.errors))
+        self.decided |= {n: what for n, what in decided.items() if n in self.errors}
+        return said
+
+    def last_words(self, worker) -> str:
+        """For the public. About errors, the worker writes to the owner alone."""
+        return f"see {worker.link}" if self.errors else worker.last_words()
+
+    def write_down(self, pull: dict | None, known: dict) -> None:
+        """Put the decisions into the issue. The owner has to look at some of the errors."""
+        if not self.decided:
+            return
+        for number, (verdict, why) in self.decided.items():
+            error = self.errors[number]
+            fix = pull["number"] if pull and verdict == "fixed" else None
+            fixes = error["fixes"] + bool(fix)
+            self.record.decide(error["name"], verdict, why, pull=fix, fixes=fixes, **known)
+            github.report(f"- {error['name']}: {triage.VERDICTS[verdict]}. {why}")
+        self.record.save()
+        if ask := [
+            f"{self.errors[number]['name']}: {why}"
+            for number, (verdict, why) in self.decided.items()
+            if verdict == "owner"
+        ]:
+            github.ask_for_help(self.repo, os.environ["GITHUB_RUN_ID"], *ask)
+
+    def subject(self) -> str:
+        """What this task did, for the title of an older pull request that got its change."""
+        fixed = [
+            self.errors[n]["name"] for n, (verdict, _) in self.decided.items() if verdict == "fixed"
+        ]
+        return f"Fix {'; '.join(fixed)}" if fixed else self.title
 
     def get_approval(self, worker, stopped: str) -> list[str]:
         """Send each problem back to the worker, until the tests pass and the reviewer approves.
@@ -148,7 +205,7 @@ class Task:
                 raise FactoryError("somebody closed the pull request")
             # An argument can convince a reviewer, but not a program or a test.
             if pull["head"]["sha"] == self.commit and not self.passed:
-                said = worker.last_words()
+                said = self.last_words(worker)
                 raise FactoryError(f"{what} The worker changed nothing and says: {said}")
             try:
                 return self.check(pull)
@@ -159,6 +216,7 @@ class Task:
                     raise FactoryError(f"after {fixes} fixes: {what}") from None
                 text = [*problem.args, "Fix this on the same branch and push it. Then stop."]
                 stopped = worker.wake("\n\n".join(text), self.cents_for(worker))
+                self.listen(worker)
 
     # The agents
 
@@ -248,8 +306,8 @@ class Task:
             return
         (pull,) = used
         self.branch, self.earlier = pull["head"]["ref"], heads[pull["number"]]
-        title = f"{pull['title']}; {self.title}"[:250]  # GitHub allows 256
-        text = f"{pull['body'] or ''}\n\n# {self.title}\n\n{worker.last_message()}"
+        title = f"{pull['title']}; {self.subject()}"[:250]  # GitHub allows 256
+        text = f"{pull['body'] or ''}\n\n# {self.subject()}\n\n{self.listen(worker)}"
         # As a draft, nobody can merge it before the new commit is checked. That commit has already
         # cancelled the approval, so the task can also go on without this.
         with contextlib.suppress(FactoryError):
@@ -469,10 +527,11 @@ class Task:
         query = urllib.parse.urlencode(fields, quote_via=urllib.parse.quote)
         return f"https://claude.ai/code?{query}"
 
-    def merge(self, link: str) -> str:
+    def merge(self, pull: dict) -> str:
+        link, title = pull["html_url"], pull["title"] if self.errors else self.title
         text = f"An AI agent wrote this change, and a second one reviewed it.\n\n{self.link}"
         token = self.bots["reviewer"].token()
-        merged = github.merge(self.repo, link, self.commit, self.title, text, token)
+        merged = github.merge(self.repo, link, self.commit, title, text, token)
         with contextlib.suppress(FactoryError):  # a leftover branch is harmless
             branch = f"repos/{self.repo}/git/refs/heads/{self.branch}"
             self.on_github("worker", "api", "-X", "DELETE", branch)

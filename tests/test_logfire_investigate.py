@@ -10,13 +10,20 @@ from urllib.parse import parse_qs, urlsplit
 import duckdb
 import pytest
 
-import factory_agent
 import github
 import logfire_investigate as job
+import triage
 from settings import FactoryError
 
 NOTES = ["sample note", "person@example.invalid", "+1 412 555 0142", "sample\nnote"]
-NEWEST = {"times": 4, "seconds": 0.1, "last": "2026-12-13T14:02:45.075221Z", "trace": "01a2" * 8}
+NEWEST = {
+    "times": 4,
+    "seconds": 0.1,
+    "lately": 1,
+    "first": "2026-12-12T09:00:00Z",
+    "last": "2026-12-13T14:02:45.075221Z",
+    "trace": "01a2" * 8,
+}
 LIVE = "11fe" * 10  # the commit that production ran
 CALL = {
     "status": 400,
@@ -24,6 +31,7 @@ CALL = {
     "tool": "get_messages",
     "place": "apps/connector/src/limits.py:233 in handle_async_request",
 }
+CODE = "handle_async_request"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -55,7 +63,7 @@ def row(**known):
     [
         (
             CALL,
-            "Fix status 400 from `api.example.com` in `get_messages`, `handle_async_request`",
+            "Status 400 from `api.example.com` in `get_messages`, `handle_async_request`",
         ),
         (
             {
@@ -63,11 +71,11 @@ def row(**known):
                 "route": "/api/messages/webhook",
                 "place": ".venv/lib/python3.11/site-packages/psycopg2/__init__.py:122 in connect",
             },
-            "Fix `OperationalError` in `/api/messages/webhook`, `connect`",
+            "`OperationalError` in `/api/messages/webhook`, `connect`",
         ),
         (
             {"status": 503, "route": "/api/units/{unit_id}"},
-            "Fix status 503 in `/api/units/{unit_id}`",
+            "Status 503 in `/api/units/{unit_id}`",
         ),
         (
             {
@@ -76,44 +84,44 @@ def row(**known):
                 "argument": "task_id",
                 "problem": "extra_forbidden",
             },
-            "Fix `ValidationError` in `get_tasks`",
+            "`ValidationError` in `get_tasks`",
         ),
-        ({"job": "leads.queue:run"}, "Fix an error in `leads.queue:run`"),
-        ({"place": "api/hooks.py:38 in hook"}, "Fix an error in `hook`"),
-        ({"tool": "share", "place": "api/tools.py:9 in share"}, "Fix an error in `share`"),
+        ({"job": "leads.queue:run"}, "An error in `leads.queue:run`"),
+        ({"place": "api/hooks.py:38 in hook"}, "An error in `hook`"),
+        ({"tool": "share", "place": "api/tools.py:9 in share"}, "An error in `share`"),
     ],
 )
-def test_an_error_becomes_a_task(known, title, monkeypatch):
+def test_an_error_is_told_as_facts(known, title, monkeypatch):
     monkeypatch.setattr(job, "in_our_code", lambda *given: True)
-    ((found, text, commit),) = job.make_tasks([row(**known)])
-    assert found == title
+    ((error,), nowhere) = job.make_errors([row(**known)])
+    assert (error.name, error.commit, nowhere) == (title, None, 0)
+    text = error.text(3)
     facts = ", ".join(f"{name} `{value}`" for name, value in known.items())
-    times = "times `4`, seconds `0.1`, last `2026-12-13T14:02:45.075221Z`"
-    assert f"\n- {facts}, {times}\n" in text
-    assert f"?q=trace_id%3D%27{'01a2' * 8}%27\n" in text
-    assert commit is None and "ran commit" not in text
+    times = "times `4`, seconds `0.1`, lately `1`, first `2026-12-12T09:00:00Z`"
+    assert text.startswith(f"## 3. {title}\n\n- {facts}, {times}, last `{NEWEST['last']}`\n")
+    assert text.endswith(f"?q=trace_id%3D%27{'01a2' * 8}%27") and "ran commit" not in text
 
 
 def test_a_task_says_which_code_the_error_came_from():
     """The line has moved since, or its code is gone."""
-    ((_, text, commit),) = job.make_tasks([row(**CALL, commit=LIVE)])
-    assert commit == LIVE and text.count(LIVE) == 1
-    assert f"and `last`\nis in UTC. Production ran commit `{LIVE}` then" in text
+    ((error,), _) = job.make_errors([row(**CALL, commit=LIVE)])
+    assert error.commit == LIVE and f"Production ran commit `{LIVE}`." in error.text(1)
 
 
 @pytest.mark.parametrize("note", NOTES)
 def test_private_text_stays_in_logfire(note, monkeypatch):
     monkeypatch.setattr(job, "is_ours", lambda fact, value: True)  # The patterns alone stop it.
-    assert job.make_tasks([dict.fromkeys(job.FACTS, note)]) == []
+    assert job.make_errors([dict.fromkeys(job.FACTS, note)])[0] == []
     for column in job.FACTS:
-        for title, text, _ in job.make_tasks([row(**CALL), row(**CALL | {column: note})]):
-            assert note not in title + text, column
+        for error in job.make_errors([row(**CALL), row(**CALL | {column: note})])[0]:
+            assert note not in error.name + error.text(1), column
 
 
 def test_the_query_asks_for_no_text():
     """Whoever adds a column here has to think about who can write into it."""
     assert set(re.findall(r"attributes->>'([^']+)'", job.SQL)) == {
         *("logfire.exception.fingerprint", "url.full", "http.url", "gen_ai.tool.name", "job_name"),
+        *("scheduler_job_id", "event", "exception_type", "code_locations"),
         *("code.filepath", "code.lineno", "code.function"),
     }
     # Of a message or a stack trace, only the parts that a pattern takes out.
@@ -132,7 +140,7 @@ def ask():
         ] END;
         CREATE TABLE records (
           trace_id VARCHAR DEFAULT '01a201a201a201a201a201a201a201a2',
-          span_id VARCHAR, parent_span_id VARCHAR, service_version VARCHAR,
+          start_timestamp TIMESTAMP, span_id VARCHAR, parent_span_id VARCHAR, service_version VARCHAR,
           end_timestamp TIMESTAMP DEFAULT '2026-12-13', duration DOUBLE, level INT DEFAULT 17,
           service_name VARCHAR DEFAULT 'api',
           deployment_environment VARCHAR DEFAULT 'production',
@@ -205,6 +213,52 @@ def test_the_query_finds_the_line_of_code(ask, lines, logged_in, says, place):
     assert found["place"] == place
 
 
+@pytest.mark.parametrize(
+    ("known", "place"),
+    [
+        # A server that starts in the folder of its app
+        ({"code.filepath": "src/limits.py", "code.lineno": 5, "code.function": "log"}, None),
+        (
+            {"code.filepath": "src/limits.py", "code.lineno": 5, "code.function": CODE},
+            f"apps/connector/src/limits.py:5 in {CODE}",
+        ),
+        # A program that logs where it failed by itself
+        (
+            {"code_locations": ["index.py:3:start", f"limits.py:7:{CODE}"], "code.function": "log"},
+            f"apps/connector/src/limits.py:7 in {CODE}",
+        ),
+        ({"code_locations": f"limits.py:7:{CODE}"}, None),
+    ],
+)
+def test_the_end_of_a_path_is_enough(ask, known, place):
+    (found,) = ask({"attributes": known | {"job_name": "jobs:a"}})
+    ((error,), _) = job.make_errors([found])
+    assert (f"place `{place}`" in error.text(1)) if place else ("place" not in error.text(1))
+
+
+def test_another_folder_of_the_container_is_fine(ask):
+    lines = OURS.replace("/app/", "/repo/") + LIBRARY.replace("/app/", "/repo/api/server/")
+    (found,) = ask({"exception_stacktrace": f"Traceback (most recent call last):\n{lines}Error: x"})
+    assert found["place"] == "api/real.py:7 in go"
+
+
+def test_an_error_names_its_service_if_there_are_several(ask, monkeypatch):
+    """Two of them can have the same route."""
+    monkeypatch.setattr(job.SETTINGS.errors, "services", ["api", "shop"])
+    ((error,), _) = job.make_errors(ask({"http_route": "/api/health"}))
+    assert error.name == "Api: an error in `/api/health`" and "- service `api`" in error.text(1)
+
+
+def test_an_event_and_a_scheduled_job_say_what_failed(ask, monkeypatch):
+    kept = {"event": "import.failed", "exception_type": "ValueError"}
+    other = {"trace_id": "01a3" * 8, "attributes": {"scheduler_job_id": "send-rent"}}
+    found = ask({"attributes": kept}, other)
+    assert job.make_errors(found) == ([], 2), "a stranger could have made up the names"
+    monkeypatch.setattr(job, "in_our_code", lambda *given: True)
+    names = {error.name for error in job.make_errors(found)[0]}
+    assert names == {"`ValueError` in `import.failed`", "An error in `send-rent`"}
+
+
 def test_the_error_that_began_first_comes_first(ask):
     """One that never stops would otherwise always be last."""
 
@@ -217,6 +271,20 @@ def test_the_error_that_began_first_comes_first(ask):
         ("jobs:c", 1),
         ("jobs:b", 1),
     ]
+
+
+def test_the_query_sees_what_worked_later_and_what_was_deployed(ask):
+    def tool(start, end, level, version="1", **more):
+        named = {"attributes": {"gen_ai.tool.name": "send"}, "service_version": version}
+        day = "2026-12-13 10:0"
+        times = {"start_timestamp": day + start, "end_timestamp": day + end}
+        return {**named, **times, "level": level, **more}
+
+    failed, around = tool("1:00", "1:05", 17), tool("0:59", "1:06", 9)
+    (found,) = ask(failed, around)
+    assert (found["times"], found["recovered"], found["deploying"]) == (1, None, None)
+    (found,) = ask(tool("1:10", "1:12", 9), tool("1:40", "1:41", 9, "2", trace_id="01a3" * 8))
+    assert (found["times"], found["recovered"], found["deploying"]) == (1, 1, 1)
 
 
 def test_the_commit_is_the_one_of_the_newest_error(ask):
@@ -248,8 +316,9 @@ def test_only_errors_of_the_api_in_production_count(ask):
     ],
 )
 def test_a_name_from_outside_has_to_be_in_our_code(column, invented):
-    ((title, text, _),) = job.make_tasks([row(**CALL | {column: invented})])
-    assert invented not in title + text
+    ((error,), _) = job.make_errors([row(**CALL | {column: invented})])
+    text = error.text(1)
+    assert invented not in text
     assert {name for name, value in CALL.items() if f"{name} `{value}`" in text} == set(CALL) - {
         column
     }
@@ -259,49 +328,80 @@ def test_a_name_of_any_length_does_not_stop_the_run():
     """One message from a stranger could otherwise hold back every error for a week."""
     long = "ignore_the_rules" * 10**5
     for column, name in {"tool": long, "place": f"api/{long}.py:1 in now"}.items():
-        ((title, text, _),) = job.make_tasks([row(**CALL | {column: name})])
-        assert long not in title + text
+        ((error,), _) = job.make_errors([row(**CALL | {column: name})])
+        assert long not in error.text(1)
 
 
-def test_the_errors_of_one_request_make_one_task():
+def test_the_errors_of_one_request_are_one():
     cause = row(exception="psycopg2.OperationalError", route="/api/messages/webhook")
-    effect = row(status=500, route="/api/messages/webhook")
+    effect = row(status=500, route="/api/messages/webhook", times=9)
     other = row(status=503, route="/api/health", trace="01a3" * 8)
-    first, second = job.make_tasks([cause, other, effect])
-    assert first[0] == "Fix `OperationalError` in `/api/messages/webhook`"
-    assert "psycopg2.OperationalError" in first[1] and "status `500`" in first[1]
-    assert "status `500`" not in second[1]
+    (first, second), _ = job.make_errors([cause, other, effect])
+    assert first.name == "`OperationalError` in `/api/messages/webhook`" and first.times == 9
+    assert "psycopg2.OperationalError" in first.text(1) and "status `500`" in first.text(1)
+    assert "status `500`" not in second.text(2)
 
 
-def test_an_error_that_is_logged_again_is_no_new_task():
+def test_an_error_that_is_logged_again_is_left_out():
     """The scheduler and the web server do that, in another trace and without the job or route."""
     known = {"exception": "KeyError", "place": ".venv/lib/x.py:7 in go"}
     again = row(**known, trace="01a3" * 8)
-    ((title, *_),) = job.make_tasks([row(**known, job="jobs:daily"), again])
-    assert title == "Fix `KeyError` in `jobs:daily`, `go`"
-    assert len(job.make_tasks([again])) == 1
-    assert len(job.make_tasks([row(**known, job="jobs:daily"), again | {"route": "/api/x"}])) == 2
+    ((error,), _) = job.make_errors([row(**known, job="jobs:daily"), again])
+    assert error.name == "`KeyError` in `jobs:daily`, `go`"
+    assert len(job.make_errors([again])[0]) == 1
+    both = [row(**known, job="jobs:daily"), again | {"route": "/api/x"}]
+    assert len(job.make_errors(both)[0]) == 2
     # Without an exception it is another error, because every call to a service is logged in one line.
     refused = row(**CALL | {"status": 401, "tool": None}, trace="01a3" * 8)
-    assert len(job.make_tasks([row(**CALL), refused])) == 2
+    assert len(job.make_errors([row(**CALL), refused])[0]) == 2
 
 
-def test_an_error_without_a_place_to_look_at_is_left_out():
-    assert job.make_tasks([row()]) == []
-    assert job.make_tasks([row(exception="ValueError")]) == []
+def test_an_error_in_the_name_of_another_job_is_the_same_one():
+    known = {"exception": "CancelledError", "place": "api/index.py:1 in run"}
+    first = row(**known, job="jobs:daily", last="2026-12-13T14:02:45.1Z")
+    copy = row(**known, job="jobs:other", trace="01a3" * 8, last="2026-12-13T14:02:45.2Z")
+    ((error,), _) = job.make_errors([first, copy])
+    assert "jobs:daily" in error.name and "jobs:other" in error.lines[1]
+    assert len(job.make_errors([first, copy | {"last": "2026-12-13T14:09:00Z"}])[0]) == 2
 
 
-ERROR = "Fix `KeyError` in `jobs:daily`"
+def test_an_error_gets_its_name_from_what_it_stopped():
+    inner = row(exception="CancelledError")
+    outer = row(exception="CancelledError", job="jobs:daily")
+    ((error,), _) = job.make_errors([inner | {"place": ".venv/lib/x.py:1 in go"}, outer])
+    assert error.name == "`CancelledError` in `jobs:daily`"
+
+
+def test_two_errors_with_one_name_are_one():
+    """The record knows an error by its name. The newest trace is the one to open."""
+    newer = "2026-12-14T00:00:00Z"
+    later = row(**CALL, trace="01a3" * 8, last=newer, times=2, commit=LIVE)
+    ((error,), _) = job.make_errors([row(**CALL), later])
+    assert (error.times, error.last, error.trace, error.commit) == (6, newer, "01a3" * 8, LIVE)
+    assert len(error.lines) == 2
+
+
+def test_an_error_without_a_place_to_look_at_is_only_counted():
+    assert job.make_errors([row(), row(exception="ValueError", times=278)]) == ([], 282)
+
+
+ERROR = "`KeyError` in `jobs:daily`"
 OLD, FIX, OTHER = "01d0" * 10, "f1c5" * 10, "07e4" * 10  # commits on main
 
 
-def agent_run(title=ERROR, number=1, **known):
-    times = {"created_at": "2026-12-20T13:00:00Z", "updated_at": "2026-12-20T13:20:00Z"}
-    known = {"conclusion": "success", "head_sha": OLD, **times, **known}
-    return {"id": number, "display_title": title, "html_url": f"https://runs/{number}", **known}
+def error(name=ERROR, times=4, last="2026-12-22T09:00:00Z", commit=LIVE):
+    return job.Error(name, ["- facts"], "01a2" * 8, commit, times, last)
 
 
-def agent_pull(title=ERROR, branch="factory-agent/1-1", commit=FIX, owner="owner", **known):
+def entry(verdict="fixed", **known):
+    """What the issue says about an error that a session had on December 20."""
+    known = {"given": 1, "fixes": 0, "times": 4, "last": "2026-12-19T09:00:00Z", **known}
+    known = {"start": "2026-12-20T13:00:00Z", "at": "2026-12-20T13:20:00Z", "sha": OLD, **known}
+    decided = {"verdict": verdict, "why": "Because."} if verdict else {}
+    return {"task": "Task", "number": 1, **decided, **known}
+
+
+def agent_pull(commit=FIX, owner="owner", **known):
     known = {
         "created_at": "2026-12-20T13:10:00Z",
         "closed_at": commit and "2026-12-21T09:00:00Z",
@@ -309,24 +409,32 @@ def agent_pull(title=ERROR, branch="factory-agent/1-1", commit=FIX, owner="owner
         "state": "closed" if commit else "open",
         **known,
     }
-    head = {"ref": branch, "label": f"{owner}:{branch}"}
-    return {"number": 7, "title": title, "head": head, "merge_commit_sha": commit or OTHER, **known}
+    head = {"label": f"{owner}:factory-agent/1-1"}
+    return {"number": 7, "head": head, "merge_commit_sha": commit or OTHER, **known}
 
 
 @pytest.fixture
 def hub(monkeypatch):
-    """GitHub's answers about the agents' runs, their pull requests and what is live."""
+    """GitHub, with the issue, the agents' pull requests and what is live."""
 
     def run(*command):
-        path = command[-1].removeprefix("repos/owner/repo/")
-        if path.startswith("actions/workflows/factory_agent.yml/runs?event=workflow_dispatch&"):
-            return json.dumps({"workflow_runs": run.runs})
+        path = next(word for word in command if word.startswith("repos/owner/repo"))
+        path = path.removeprefix("repos/owner/repo/")
+        if path.startswith("issues"):
+            if fields := dict(w.split("=", 1) for w in command if re.match("(title|body)=", w)):
+                run.issue = {"number": 3, "html_url": "https://issue/3", **(run.issue or {})}
+                run.issue |= fields
+                return json.dumps(run.issue)
+            assert "creator=github-actions%5Bbot%5D&state=all" in path
+            return json.dumps([{"title": "Something else"}] + ([run.issue] if run.issue else []))
+        if path == "pulls/7":
+            return json.dumps(run.pulls[0])
         if path.startswith("pulls?state=all&"):
             return json.dumps(run.pulls if path.endswith("&page=2") else [])
         older = re.fullmatch(rf"compare/(\w+)\.\.\.{LIVE}\?per_page=1", path)[1]
         return json.dumps({"status": "ahead" if older in run.live else "diverged"})
 
-    run.runs, run.pulls, run.live, run.asked = [], [], {OLD, FIX}, []
+    run.issue, run.pulls, run.live, run.asked = None, [], {OLD, FIX}, []
     monkeypatch.setattr(github, "run", run)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
     monkeypatch.setattr(github, "ask_for_help", lambda *given: run.asked.append(given))
@@ -336,93 +444,87 @@ def hub(monkeypatch):
     return run
 
 
+def look_back(known: dict | None, found: job.Error):
+    record = triage.Record("owner/repo")
+    record.entries = {ERROR: known} if known else {}
+    due, ask = job.look_back(record, [found])
+    return due[0].note if due else None, ask, record
+
+
 @pytest.mark.parametrize(
-    ("runs", "pulls"),
+    ("known", "found", "note"),
     [
-        ([], []),
-        ([agent_run("Fix `KeyError` in `jobs:daily`, `go`")], []),  # another error
-        ([agent_run("Upgrade `a` to 2")], [agent_pull("Upgrade `a` to 2")]),
-        ([agent_run(conclusion="skipped")], []),  # while the agents were switched off
-        ([agent_run(conclusion="startup_failure")], []),
+        (None, {}, ""),
+        (entry("next"), {}, "A session on 2026-12-20 left it for later: Because."),
+        (entry(None), {}, "stopped before it decided"),
+        (entry("wait"), {}, "It has happened again since. It said: Because."),
+        (entry("wait"), {"last": "2026-12-19T09:00:00Z"}, None),
+        (entry("ignore"), {"times": 11}, None),
+        (entry("ignore"), {"times": 12}, "when it had happened 4 times in a week"),
+        (entry("ignore", times=1), {"times": 4}, None),  # rare anyway
+        (entry("owner"), {"times": 99}, None),
     ],
 )
-def test_a_new_error_is_a_task(hub, runs, pulls):
-    hub.runs, hub.pulls = runs, pulls
-    assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == [(ERROR, "Text")]
+def test_an_error_goes_to_a_session_until_one_settles_it(hub, known, found, note):
+    said, ask, _ = look_back(known, error(**found))
+    assert ask == [] and (said is None if note is None else note in said)
+
+
+@pytest.mark.parametrize("verdict", ["next", None])
+def test_the_owner_gets_an_error_that_no_session_finishes(hub, verdict):
+    said, ask, record = look_back(entry(verdict, given=3), error())
+    assert (said, ask) == (None, [f"{ERROR}: 3 sessions had it and did not finish it"])
+    assert record.entries[ERROR]["verdict"] == "owner"  # so it is asked once
 
 
 @pytest.mark.parametrize(
-    ("pulls", "says"),
+    ("known", "pulls", "says"),
     [
-        ([agent_pull()], f"#7 (`{FIX}`) was meant to fix it"),
-        # The worker can add its fix to an older pull request, which then has both titles.
+        (entry(pull=7), [agent_pull()], f"#7 (`{FIX}`) was meant to fix it."),
+        (entry(), [], f"A session said on 2026-12-20, at commit `{OLD}`: Because."),
+        # Another one of theirs was open at the time, and could be the fix that the session meant.
+        (entry(), [agent_pull()], "A session said on 2026-12-20"),
+        # These were not.
         (
-            [agent_pull(f"Fix `a`; {ERROR}", "factory-agent/0-1", number=5)],
-            f"#5 (`{FIX}`) was meant to fix it",
-        ),
-        ([], f"said on 2026-12-20 that there was nothing to do, at commit `{OLD}`"),
-        # Another one of theirs was open at the time, and could be why there was nothing to do.
-        ([agent_pull("Fix `a`", "factory-agent/0-1")], "said on 2026-12-20"),
-        # These two were not.
-        (
+            entry(),
             [
-                agent_pull("Fix `a`", "factory-agent/2-1", None, created_at="2026-12-22T09:00:00Z"),
-                agent_pull("Fix `b`", "factory-agent/0-1", OTHER, closed_at="2026-12-19T09:00:00Z"),
+                agent_pull(None, created_at="2026-12-22T09:00:00Z"),
+                agent_pull(OTHER, closed_at="2026-12-19T09:00:00Z"),
+                agent_pull(None, "stranger"),
             ],
-            "said on 2026-12-20",
+            "A session said on 2026-12-20",
         ),
-        ([agent_pull("Fix `a`", "factory-agent/0-1", None, "stranger")], "said on 2026-12-20"),
     ],
 )
-def test_an_error_that_comes_back_is_a_task_again(hub, pulls, says):
-    hub.runs, hub.pulls = [agent_run()], pulls
-    ((title, text),) = job.look_back("owner/repo", [(ERROR, "Text", LIVE)])
-    assert title == f"Again: {ERROR}"
-    assert text.startswith("Text\n# It came back\n") and f"this error, and {says}" in text
-    assert hub.asked == []
+def test_an_error_that_a_live_fix_did_not_stop_comes_back(hub, known, pulls, says):
+    hub.pulls = pulls
+    said, ask, _ = look_back(known, error())
+    assert said.startswith("**It came back.**") and says in said and ask == []
 
 
 @pytest.mark.parametrize(
-    ("run", "pulls", "commit"),
+    ("known", "pulls", "found"),
     [
-        (agent_run(conclusion=None), [], LIVE),  # still at work
-        (agent_run(conclusion="failure"), [], LIVE),  # the owner has been asked
-        (agent_run(), [agent_pull(commit=None)], LIVE),  # waits for the owner
-        (agent_run(), [agent_pull(merged_at=None)], LIVE),  # the owner did not want it
-        (agent_run(), [agent_pull(commit=OTHER)], LIVE),  # merged, but not live
-        (agent_run(head_sha=OTHER), [], LIVE),  # happened in the code from before the answer
-        (agent_run(), [agent_pull("Fix `a`", "factory-agent/0-1", None)], LIVE),
-        (agent_run(), [agent_pull("Fix `a`", "factory-agent/0-1", OTHER)], LIVE),
-        (agent_run(), [agent_pull()], None),  # Logfire does not know the commit
+        (entry(pull=7), [agent_pull(None)], {}),  # waits for the owner
+        (entry(pull=7), [agent_pull(merged_at=None)], {}),  # the owner did not want it
+        (entry(pull=7), [agent_pull(OTHER)], {}),  # merged, but not live
+        (entry(sha=OTHER), [], {}),  # happened in the code from before the answer
+        (entry(), [agent_pull(None)], {}),
+        (entry(), [agent_pull(OTHER)], {}),
+        (entry(pull=7), [agent_pull()], {"commit": None}),  # Logfire does not know the commit
+        (entry(), [], {"last": "2026-12-19T09:00:00Z"}),  # nothing new
     ],
 )
-def test_an_error_waits_until_the_answer_to_it_is_live(hub, run, pulls, commit, capsys):
-    hub.runs, hub.pulls = [run], pulls
-    assert job.look_back("owner/repo", [(ERROR, "Text", commit)]) == []
-    assert "The agents have had it: https://runs/1\n" in capsys.readouterr().out
-    assert hub.asked == []
+def test_an_error_waits_until_its_fix_is_live(hub, known, pulls, found, capsys):
+    hub.pulls = pulls
+    assert look_back(known, error(**found))[:2] == (None, [])
+    assert "Settled for now, on 2026-12-20: Fixed. Because." in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ("commit", "is_on", "asked"),
-    [(FIX, "true", True), (FIX, "false", False), (OTHER, "true", False), (None, "true", False)],
-)
-def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(
-    hub, monkeypatch, commit, is_on, asked
-):
-    monkeypatch.setenv("AGENT_IS_ON", is_on)
-    again = f"Again: {ERROR}"
-    hub.runs = [agent_run(again, 2), agent_run()]
-    hub.pulls = [agent_pull(again, "factory-agent/2-1", commit), agent_pull()]
-    assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == []
-    why = f"{ERROR} still happens after a second fix: https://runs/2"
-    assert hub.asked == ([("owner/repo", "42", why)] if asked else [])
-
-
-def test_an_error_that_twice_needed_no_change_is_left_alone(hub):
-    hub.runs = [agent_run(f"Again: {ERROR}", 2), agent_run()]
-    assert job.look_back("owner/repo", [(ERROR, "Text", LIVE)]) == []
-    assert hub.asked == []
+def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(hub):
+    hub.pulls = [agent_pull()]
+    said, ask, _ = look_back(entry(pull=7, fixes=2), error())
+    assert (said, ask) == (None, [f"{ERROR} still happens after a second fix"])
 
 
 @pytest.fixture
@@ -436,12 +538,12 @@ def workflow(monkeypatch, tmp_path, hub):
             raise open_url.answer
         return BytesIO(open_url.answer)
 
+    open_url.room = True
     open_url.answer = json.dumps({"columns": [], "rows": [row(**CALL)]}).encode()
     monkeypatch.setattr(job.urllib.request, "urlopen", open_url)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
-    monkeypatch.setattr(
-        github, "ask_agent", lambda repo, tasks: given.append((repo, tasks)) or tasks[0][0]
-    )
+    monkeypatch.setattr(github, "has_room", lambda repo, names: open_url.room)
+    monkeypatch.setattr(github, "start_agent", lambda *task: given.append(task))
     monkeypatch.setenv("LOGFIRE_GHA_TOKEN", "key-for-logfire")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
@@ -454,11 +556,33 @@ def test_a_run_gives_the_tasks_to_the_agents(workflow, tmp_path, capsys):
     (asked,) = asked
     assert asked.get_header("Authorization") == "Bearer key-for-logfire"
     assert parse_qs(urlsplit(asked.full_url).query)["sql"] == [job.SQL]
-    ((repo, ((title, text),)),) = given
-    assert repo == "owner/repo"
+    ((repo, title, text),) = given
+    assert repo == "owner/repo" and title.startswith(f"{triage.TASK} (")
     shown = (tmp_path / "summary").read_text()
-    assert f"### {title}\n\n{text}" in shown and f"**Given to the agents:** {title}" in shown
-    assert "key-for-logfire" not in shown + capsys.readouterr().out
+    assert text in shown and f"**Given to the agents:** {title}" in shown
+    assert "## 1. Status 400" in text and '\nTriage: [{"error": 1, ' in text
+    ((number, known),) = triage.Record("owner/repo").of_task(title).items()
+    assert (number, known["given"], known["times"]) == (1, 1, 4) and "verdict" not in known
+
+
+@pytest.mark.parametrize("why", ["off", "no room"])
+def test_nothing_is_written_down_when_no_session_starts(workflow, hub, monkeypatch, why):
+    open_url, _, given = workflow
+    open_url.room = why != "no room"
+    monkeypatch.setenv("AGENT_IS_ON", str(why != "off").lower())
+    job.main()
+    assert given == [] and hub.issue is None
+
+
+def test_one_session_gets_a_limited_number_of_errors(workflow, capsys):
+    open_url, _, given = workflow
+    rows = [row(job=f"jobs:n{n}", trace=f"{n:032x}") for n in range(job.MAX_ERRORS + 2)]
+    open_url.answer = json.dumps({"rows": rows}).encode()
+    job.main()
+    assert (
+        f"## {job.MAX_ERRORS}. " in given[0][2] and f"## {job.MAX_ERRORS + 1}. " not in given[0][2]
+    )
+    assert "2 more have to wait for the next run." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -480,5 +604,9 @@ def test_a_failure_shows_nothing_from_logfire(workflow, answer, reason, capsys):
     assert "sample note" not in capsys.readouterr().out
 
 
-def test_the_agents_know_how_to_end_without_a_change():
-    assert f"`{factory_agent.NOTHING}`" in job.TASK
+def test_the_task_explains_every_verdict():
+    for verdict in triage.VERDICTS:
+        assert f"| `{verdict}` |" in job.TASK
+    # The example in it has to be one that the program can read.
+    text = job.make_task([error(), error("`b`")])
+    assert set(triage.read_list(text, 2)[1]) == {1, 2}
