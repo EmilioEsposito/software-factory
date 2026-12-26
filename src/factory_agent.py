@@ -357,14 +357,11 @@ class Task:
             branch = f"repos/{self.repo}/git/refs/heads/{self.branch}"
             self.on_github("worker", "api", "-X", "DELETE", branch)
         github.watch_main(self.repo, link, merged)
-        return f"{github.LANDED} {link}"
+        return github.landed(link)
 
 
 def main() -> int:
     repo, title = os.environ["GITHUB_REPOSITORY"], os.environ["TITLE"]
-    if sys.argv[1:] == ["--failed"]:  # the workflow's last step, after a failure in any other
-        github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], f"{title}: {os.environ['REASON']}")
-        return 0
     try:
         # Taken out of the environment, so no command that this program starts can see a key.
         bots = [

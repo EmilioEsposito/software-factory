@@ -359,7 +359,7 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
         with contextlib.suppress(FactoryError):
             github.run("git", "push", "origin", "--delete", f"refs/heads/{branch}")
     github.watch_main(repo, pull, landed)
-    return f"{github.LANDED} {pull}\n\n{changes(units, before, after)}"
+    return f"{github.landed(pull)}\n\n{changes(units, before, after)}"
 
 
 # --- The commands ------------------------------------------------------------
