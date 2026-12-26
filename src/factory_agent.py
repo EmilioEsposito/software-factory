@@ -30,6 +30,7 @@ import claude_gha
 import codex
 import github
 import lockfiles
+import scorecard
 from agents import DONE, Bot, Platform, worker_keys
 from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
@@ -416,6 +417,9 @@ class Task:
         if self.moves is not None:
             moves = "\n".join(shortened(self.moves, MAX_MOVES)) or "nothing"
             changes = f"What changes in the lockfiles at {self.commit}:\n\n```text\n{moves}\n```"
+        question = ""
+        if self.verdict == "APPROVED" and self.reviewed == pull["head"]["sha"]:
+            question = f"{self.question()}\n\n"
         also = f"It now has another change, too: {self.title}. " if self.earlier else ""
         text = (
             f"@{SETTINGS.owner}, {self.state(pull['head']['sha'])}\n\n"
@@ -427,12 +431,27 @@ class Task:
             f"- **Talk it over.** [Continue with Claude]({self.session(link)}) opens a session with "
             "this change, which starts when you send it.\n"
             "- **Close it**, if you do not want the change.\n\n"
-            f"{changes}\n\n[What the agents did]({self.link})"
+            f"{question}{changes}\n\n[What the agents did]({self.link})"
         )
         self.on_github("reviewer", "pr", "comment", link, "--body", text)
         reviewers = f"repos/{self.repo}/pulls/{number}/requested_reviewers"
         self.on_github("reviewer", "api", reviewers, "-f", f"reviewers[]={SETTINGS.owner}")
         return f"{link} waits for the owner because:\n\n{why}"
+
+    def question(self) -> str:
+        """Ask for the one thing that only the owner knows. Nothing waits for the answer.
+
+        docs/scorecard.md says what it is for.
+        """
+        still = []
+        with contextlib.suppress(Exception):  # the comment matters more than this reminder
+            still = scorecard.unanswered(self.repo, self.bots["worker"].name)
+        numbers = ", ".join(f"#{number}" for number in still)
+        return (
+            f"{scorecard.QUESTION} After you merge it, react to this comment: 👍 for yes, "
+            "👎 if looking was worth it or if it causes trouble later. To say why, "
+            "write a comment." + (f" Your answer is still missing on {numbers}." if still else "")
+        )
 
     def session(self, link: str) -> str:
         """A link that opens Claude Code in the browser, with a message that the owner can send.

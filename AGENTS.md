@@ -19,6 +19,8 @@ code cannot show, for people and for coding agents.
 - Never rewrite the history of `main`, because a repository may still name one of its commits.
 - The tests are the only review that a routine update gets. Loosening a check in `src/checks.py` or
   `src/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
+- Only the owner answers the question "Could this have merged without you?" under a pull request. A
+  coding agent often acts on GitHub with the owner's account, so it must never react to that comment.
 - Editing a file in `src/prompts` changes what the agents do. Treat it as a change to the code.
 
 ## Workflows
