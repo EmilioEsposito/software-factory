@@ -23,6 +23,13 @@ code cannot show, for people and for coding agents.
   coding agent often acts on GitHub with the owner's account, so it must never react to that comment.
 - Editing a file in `src/prompts` changes what the agents do. Treat it as a change to the code.
 
+## Plans
+
+- [docs/roadmap.md](docs/roadmap.md) says what may come next. Update it in the change that finishes,
+  adds or drops an item.
+- A plan or decision that was written elsewhere, such as in a Claude project, gets a summary and a link
+  in this repository. Someone who has only the code has to be able to find it.
+
 ## Workflows
 
 - A job that runs a package manager gets no secret and no permission to write. A package can run

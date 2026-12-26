@@ -49,7 +49,7 @@ in its workflows.
 | [src](src) | The programs, one for each part, and the prompts of the two agents |
 | [.github/workflows](.github/workflows) | The jobs of each part, with what each job may do |
 | [example](example) | What a repository adds. The tests run in there |
-| [docs](docs) | The setup, and a guide for each part |
+| [docs](docs) | The setup, a guide for each part, and the [roadmap](docs/roadmap.md) |
 | [tests](tests) | They need no network and no keys |
 
 | File in `src` | What it does |
@@ -75,4 +75,5 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-[AGENTS.md](AGENTS.md) has the rules for a change.
+[AGENTS.md](AGENTS.md) has the rules for a change. [The roadmap](docs/roadmap.md) has what may come next, and
+what stays out.
