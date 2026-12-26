@@ -1,7 +1,7 @@
 """Run a reviewer on Codex, in a session of OpenAI's Agents API.
 
 OpenAI runs the model and gives each session a container of its own. The container gets the
-repository as a file and cannot reach GitHub, so there is no token in it. OpenAI keeps the token for
+repository as files and cannot reach GitHub, so there is no token in it. OpenAI keeps the token for
 GitHub's tools outside, and calls those tools itself.
 
 It cannot run the worker yet. A worker has to push for longer than the hour that its token lasts, and
@@ -23,6 +23,7 @@ from settings import SETTINGS, FactoryError
 MAX_MINUTES = 50  # because its GitHub token lasts an hour
 GITHUB_TOOLS = "https://api.githubcopilot.com/mcp/"
 BUNDLE = "/workspace/repository.bundle"  # where the container finds the repository
+PART = 40 * 1024 * 1024  # OpenAI takes files of up to 50 MiB, so a larger bundle goes in parts
 
 TOOLS = [
     {
@@ -52,10 +53,10 @@ def sign_in():
     )
 
 
-def bundle(folder: str) -> Path:
-    """Put `main` and the worker's branches, with their history, into one file.
+def bundle(folder: str) -> list[Path]:
+    """Put `main` and the worker's branches, with their history, into one bundle, cut into parts.
 
-    A clone of that file has it as `origin`, so the reviewer can fetch a branch as from GitHub.
+    A clone of the bundle has it as `origin`, so the reviewer can fetch a branch as from GitHub.
     """
     copy, file = f"{folder}/copy", Path(folder, "repository.bundle")
     origin = github.run("git", "remote", "get-url", "origin")
@@ -63,12 +64,14 @@ def bundle(folder: str) -> Path:
     branches = "refs/heads/factory-agent/*:refs/heads/factory-agent/*"
     github.run("git", "-C", copy, "fetch", "origin", branches)
     github.run("git", "-C", copy, "bundle", "create", str(file), "HEAD", "--branches")
-    return file
+    github.run("split", "-d", "-a", "2", "-b", str(PART), str(file), f"{file}.")
+    return sorted(file.parent.glob(f"{file.name}.*"))
 
 
-def environment(repo: str, commit: str, file: str) -> dict:
+def environment(repo: str, commit: str, files: list[str]) -> dict:
     """The container: what is in it, and the hosts that it can reach."""
     folder = f"/workspace/{repo.split('/')[1]}"
+    parts = [f"{BUNDLE}.{number:02}" for number in range(len(files))]
     return {
         "type": "openai_hosted",
         "network": {
@@ -80,8 +83,12 @@ def environment(repo: str, commit: str, file: str) -> dict:
                 *SETTINGS.agents.allowed_hosts,
             ],
         },
-        "files": [{"type": "file_id", "file_id": file, "path": BUNDLE}],
+        "files": [
+            {"type": "file_id", "file_id": file, "path": part}
+            for file, part in zip(files, parts, strict=True)
+        ],
         "setup_commands": [
+            {"command": f"cat {' '.join(parts)} > {BUNDLE}"},
             {"command": f"git clone --quiet {BUNDLE} {folder}"},
             {"command": f"git -C {folder} checkout --quiet --detach {commit}"},
         ],
@@ -100,7 +107,8 @@ class Agent:
         self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
     ):
         self.kind, self.limit, self.model = kind, cents, model
-        self.id = self.vault = self.file = None
+        self.id = self.vault = None
+        self.files: list[str] = []
         self.client = sign_in()
         try:
             self.start(bot, commit, title, text)
@@ -112,11 +120,13 @@ class Agent:
     def start(self, bot: Bot, commit: str, title: str, text: str) -> None:
         agents = self.client.beta.agents
         with tempfile.TemporaryDirectory() as folder:
-            self.file = self.client.files.create(
-                file=bundle(folder),
-                purpose="user_data",
-                expires_after={"anchor": "created_at", "seconds": 24 * 60 * 60},
-            ).id
+            for part in bundle(folder):
+                file = self.client.files.create(
+                    file=part,
+                    purpose="user_data",
+                    expires_after={"anchor": "created_at", "seconds": 24 * 60 * 60},
+                )
+                self.files.append(file.id)
         self.vault = agents.vaults.create(name=title[:60]).id
         # With every permission of its App, because GitHub counts an approval only from a bot that
         # is allowed to write.
@@ -130,7 +140,7 @@ class Agent:
                 "tools": TOOLS,
                 "multi_agent": {"enabled": False},
             },
-            environment=environment(bot.repo, commit, self.file),
+            environment=environment(bot.repo, commit, self.files),
             input=text,
             review="auto_review",  # OpenAI checks what needs an approval, and can refuse it
             spend_control={"limit": self.limit},
@@ -201,7 +211,7 @@ class Agent:
         for delete, what in (
             (agents.vaults.delete, self.vault),
             (agents.sessions.delete, self.id),
-            (self.client.files.delete, self.file),
+            *((self.client.files.delete, file) for file in self.files),
         ):
             if what:
                 with contextlib.suppress(Exception):  # so that the others are still deleted

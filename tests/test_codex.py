@@ -51,7 +51,7 @@ class OpenAI:
 
     def __init__(self):
         self.requests: list[tuple[str, str, dict]] = []
-        self.upload = b""
+        self.uploads: list[bytes] = []
         self.act = lambda text: None  # what the reviewer does
         self.looks = [{}]  # what each look at the session finds; the last one repeats
         self.turns: list[dict] = [{"status": "completed"}]
@@ -64,7 +64,7 @@ class OpenAI:
             TypeAdapter(shape).validate_python(body)
         match method, path:
             case "POST", "/files":
-                return {"id": "file_1"}
+                return {"id": f"file_{len(self.uploads)}"}
             case "POST", "/vaults":
                 return {"id": "vault_1"}
             case "POST", "/agents/sessions":
@@ -114,7 +114,8 @@ def openai(monkeypatch, cloud, hub):  # noqa: F811
             path = self.path.partition("?")[0]
             status = 401 if self.headers["Authorization"] != "Bearer for-an-hour" else 200
             if path == "/files" and self.command == "POST":
-                openai.upload, content = content, b""
+                openai.uploads.append(content)
+                content = b""
             try:
                 answer = openai.answer(self.command, path, json.loads(content or "{}"))
             except Exception as error:  # Anything but a 400 would be tried again.
@@ -199,16 +200,23 @@ def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa
     assert "token-" not in json.dumps(openai.requests)
 
 
-def test_the_container_gets_the_repository_without_github(openai, hub, tmp_path):  # noqa: F811
-    """Its setup and the commands in the reviewer's prompt work on what we send."""
+@pytest.mark.parametrize("size", [codex.PART, 100])
+def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, size):  # noqa: F811
+    """Its setup and the commands in the reviewer's prompt work on what we send, also in parts."""
+    monkeypatch.setattr(codex, "PART", size)
     assert factory_agent.main() == 0
     place = openai.created()["environment"]
-    (file,) = place["files"]
-    assert file == {"type": "file_id", "file_id": "file_1", "path": codex.BUNDLE}
-    start = openai.upload.index(b"# v")  # the first line of a bundle
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    (workspace / "repository.bundle").write_bytes(openai.upload[start:].rpartition(b"\r\n--")[0])
+    assert len(place["files"]) == len(openai.uploads) and (len(openai.uploads) > 10) == (
+        size == 100
+    )
+    for file, upload in zip(place["files"], openai.uploads, strict=True):
+        content = upload.partition(b"filename=")[2].partition(b"\r\n\r\n")[2]
+        content = content.partition(b"\r\n" + upload.partition(b"\r\n")[0])[0]
+        assert len(content) <= size
+        (workspace / file["path"].removeprefix("/workspace/")).write_bytes(content)
+    assert {f"/files/{file['file_id']}" for file in place["files"]} <= {*openai.deleted()}
     for step in place["setup_commands"]:
         command = step["command"].replace("/workspace", str(workspace))
         subprocess.run(command, shell=True, check=True, cwd=workspace)
