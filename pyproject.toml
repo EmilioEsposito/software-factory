@@ -5,7 +5,7 @@ description = "Fixes security alerts and production errors in other repositories
 # The programs run on the Python version of the repository that they work on.
 requires-python = ">=3.13"
 # Only the job that talks to the agents installs these. The other jobs use the standard library.
-dependencies = ["anthropic>=2.8.0", "pyjwt[crypto]>=2.15.0"]
+dependencies = ["anthropic>=2.8.0", "openai>=3.76.1", "pyjwt[crypto]>=2.15.0"]
 
 [dependency-groups]
 dev = ["duckdb>=1.5.1", "pytest>=9.0.3", "pytest-xdist==3.8.0", "pyyaml>=6.0.3", "ruff>=0.15.20"]

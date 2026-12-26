@@ -1178,6 +1178,8 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
     """The program needs these methods from a platform, and nothing else."""
 
     class Another:
+        ROLES, NEEDS = ("reviewer",), ()
+
         def __init__(self, kind, bot, commit, title, text, cents):
             assert (kind, bot.name, cents) == ("reviewer", REVIEWER, 400)
             assert title == f"Review: {TITLE}" and "pull request 9 in `owner/repo`" in text
@@ -1204,7 +1206,7 @@ def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", "cloude")
     assert factory_agent.main() == 1
     assert why_it_failed() == (
-        "the settings let 'cloude' run the reviewer, which is none of ['claude']"
+        "the settings let 'cloude' run the reviewer, which is none of ['claude', 'codex']"
     )
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 

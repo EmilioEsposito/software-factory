@@ -32,7 +32,8 @@ code cannot show, for people and for coding agents.
   and `report_failure.py` have to work with the standard library alone.
 - `report_failure.py` also has to work when the settings are wrong, because it tells the owner so.
 - `src/claude.py` is the only file that knows the platform behind an agent. A second platform gets a
-  file of its own, with the same class, and one line in `PLATFORMS` in `src/factory_agent.py`.
+  file of its own, as `src/codex.py` is for Codex, with a class that fits `Platform` in
+  `src/agents.py`, and one line in `PLATFORMS` in `src/factory_agent.py`.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped
   without a word.
 
