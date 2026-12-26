@@ -1846,7 +1846,8 @@ def test_a_fix_can_be_taken_out_of_a_group(cloud, hub, errors):
     first, last = ([entry["verdict"] for entry in saved.values()] for saved in record.saved)
     assert (first, last) == (["fixed", "fixed", "ignore"], ["fixed", "next", "ignore"])
     a, b, c = record.entries.values()
-    assert (a["pull"], a["fixes"], a["sha"], a["run"]) == (9, 1, hub.start, "42")
+    assert (a["pull"], a["fixes"], a["sha"]) == (9, 1, hub.start)
+    assert a["session"].startswith("https://platform.claude.com/")
     assert (b["pull"], b["fixes"], c["pull"]) == (None, 0, None) and asked == []
 
 
@@ -1868,6 +1869,8 @@ def test_a_session_that_stops_early_is_reported(cloud, hub, errors, stop):
     cloud.says = ["I ran out."] if stop == "end_turn" else [decides("wait")]
     assert factory_agent.main() == 1
     assert why_it_failed().startswith("no pull request (")
+    # GitHub can show this to everybody.
+    assert "I ran out" not in why_it_failed() and "platform.claude.com" in why_it_failed()
     # What it did decide still counts.
     assert len(errors[0][0].saved) == (stop == "budget_reached")
 

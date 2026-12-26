@@ -8,8 +8,8 @@ does not show: `logfire_investigate.py` writes which errors it gives to a sessio
 from __future__ import annotations
 
 import json
-import os
 import re
+import textwrap
 from datetime import UTC, datetime, timedelta
 
 import github
@@ -18,6 +18,7 @@ ISSUE = "Errors from production"
 TASK = "Fix errors from production"  # how the title of each such task starts
 KEEP_DAYS = 30
 KEEP = 40  # errors, because GitHub takes no text above 65,536 characters
+MAX_REASON = 100  # characters, because the issue can be public and is only a pointer
 MARK = "Triage:"  # what the agent's list starts with, in its last message
 
 # What the agent can decide about an error, and what the table calls it.
@@ -30,13 +31,14 @@ VERDICTS = {
 }
 
 INTRO = """\
-What the factory's agents decided about each error of the last {days} days, the newest first. \
+What the factory's agents decided about each error of the last {days} days, the newest first. Only the \
+owner can open the links in the last column, which have the details. \
 [What the words mean](https://github.com/EmilioEsposito/software-factory/blob/main/docs/logfire_investigate.md#what-it-decides).
 
 A program rewrites this text, so an edit gets lost. Nothing here waits for you: that is in the \
 issue "Software factory needs help".
 
-| Error | Decision | Why | Last seen (UTC) | Session |
+| Error | Decision | Why | Last seen (UTC) | Details |
 | --- | --- | --- | --- | --- |
 """
 
@@ -64,7 +66,7 @@ def read_list(message: str, count: int) -> tuple[str, dict[int, tuple[str, str]]
             continue
         number, verdict, why = (item.get(name) for name in ("error", "verdict", "reason"))
         if type(number) is int and 1 <= number <= count and verdict in [*VERDICTS] and why:
-            found[number] = verdict, " ".join(str(why).split())[:300]
+            found[number] = verdict, textwrap.shorten(str(why), MAX_REASON, placeholder=" …")
     return re.sub(r"\s*(```\w*|[*`]+)?\s*$", "", words), found
 
 
@@ -107,6 +109,7 @@ class Record:
                 "fixes": before.get("fixes", 0),
                 "times": error.times,
                 "last": error.last,
+                "trace": error.link,
                 "at": now(),
             }
         self.save()
@@ -134,13 +137,12 @@ class Record:
         verdict = VERDICTS.get(entry.get("verdict"), "Not decided yet")
         if entry.get("pull"):
             verdict += f" in #{entry['pull']}"
-        session = "waiting"
-        if entry.get("run"):
-            server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-            session = f"[log]({server}/{self.repo}/actions/runs/{entry['run']})"
+        links = f"[error]({entry['trace']})"
+        if entry.get("session"):
+            links += f", [session]({entry['session']})"
         why = cell(entry["why"]) if entry.get("why") else ""
         last = entry["last"][:16].replace("T", " ")
-        return f"| {cell(name)} | {verdict} | {why} | {last} | {session} |"
+        return f"| {cell(name)} | {verdict} | {why} | {last} | {links} |"
 
 
 def is_open(entry: dict) -> bool:

@@ -14,7 +14,7 @@ It gets facts about an error, and never its text:
 | Fact | Example |
 | --- | --- |
 | What went wrong | `sqlalchemy.exc.OperationalError`, status `400` from `api.example.com`, or an argument that a tool refused, without its value |
-| Where | The line of code, and the route, the scheduled job or the AI tool |
+| Where | The line of code, and the route, the scheduled job, the AI tool or the event that the program logged. Also the service, if the settings name several |
 | When and how often | The first and the last time, how often in the last week and the last day, and the longest that it took |
 | What happened around it | If the same tool worked later in the same request or job, and if another version was starting within a minute |
 | In which code | The commit that production ran the last time |
@@ -29,7 +29,7 @@ Some names can come from outside, so they count only if the code of the reposito
 
 | Name | How a stranger could choose it |
 | --- | --- |
-| A tool, or an argument | An AI model can invent one, for example because a message told it to |
+| A tool, an argument, an event or the ID of a job | An AI model can invent one, for example because a message told it to |
 | The host that answered | A browser picks the one that takes its notifications |
 | A line of the code | The text of an error can hold a line that looks like one |
 
@@ -38,7 +38,7 @@ that header.
 
 Some errors cannot be explained from facts alone. If such an error did harm, the agent does not
 guess. It says what to look for in Logfire, and the issue "Software factory needs help" passes that on
-to the owner. The run that it links to has the link to the error.
+to the owner. "Errors from production" has the link to the error.
 
 ## What it decides
 
@@ -54,8 +54,13 @@ grows. Age and count alone decide nothing. Every error gets one of these, with a
 | You have to look | It did harm or could, and only the text in Logfire can say why | Never. The issue "Software factory needs help" has it |
 
 **The issue "Errors from production"** in the repository lists the decisions of the last 30 days with
-their reasons. The program reads it back in the next run, so it is also the factory's memory. It asks
-the owner for nothing.
+their reasons. There is one in each repository, and it stays open. The program reads it back in the
+next run, so it is also the factory's memory. It asks the owner for nothing.
+
+The issue is only a pointer, because everybody can read it if the repository is public. It has the short
+name of an error, a reason of at most 100 characters, and two links that only the owner can open: the error in
+Logfire, and the session of the agent. What an error did to people is only in the session. A run that
+fails shows the link in place of the agent's words.
 
 **Up to three small fixes can share a pull request,** also when they have nothing to do with each other. Each
 one has a commit and a test of its own. A fix that is large, uncertain or sensitive goes alone. If one of

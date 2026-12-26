@@ -215,8 +215,8 @@ class Agent:
             initial_events=[message(text)],
         ).id
         workspace = f"workspaces/{os.environ['ANTHROPIC_WORKSPACE_ID']}"
-        link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
-        github.report(f"The {kind} is at work: {link}")
+        self.link = f"https://platform.claude.com/{workspace}/agents/sessions/{self.id}"
+        github.report(f"The {kind} is at work: {self.link}")
 
     def new_tokens(self) -> tuple[str, str]:
         """One for Git and one for GitHub's tools."""

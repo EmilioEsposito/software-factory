@@ -31,6 +31,7 @@ CALL = {
     "tool": "get_messages",
     "place": "apps/connector/src/limits.py:233 in handle_async_request",
 }
+CODE = "handle_async_request"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -120,6 +121,7 @@ def test_the_query_asks_for_no_text():
     """Whoever adds a column here has to think about who can write into it."""
     assert set(re.findall(r"attributes->>'([^']+)'", job.SQL)) == {
         *("logfire.exception.fingerprint", "url.full", "http.url", "gen_ai.tool.name", "job_name"),
+        *("scheduler_job_id", "event", "exception_type", "code_locations"),
         *("code.filepath", "code.lineno", "code.function"),
     }
     # Of a message or a stack trace, only the parts that a pattern takes out.
@@ -209,6 +211,52 @@ def test_the_query_finds_the_line_of_code(ask, lines, logged_in, says, place):
     attributes = {f"code.{name}": value for name, value in logged.items()}
     (found,) = ask({"exception_stacktrace": trace, "attributes": attributes})
     assert found["place"] == place
+
+
+@pytest.mark.parametrize(
+    ("known", "place"),
+    [
+        # A server that starts in the folder of its app
+        ({"code.filepath": "src/limits.py", "code.lineno": 5, "code.function": "log"}, None),
+        (
+            {"code.filepath": "src/limits.py", "code.lineno": 5, "code.function": CODE},
+            f"apps/connector/src/limits.py:5 in {CODE}",
+        ),
+        # A program that logs where it failed by itself
+        (
+            {"code_locations": ["index.py:3:start", f"limits.py:7:{CODE}"], "code.function": "log"},
+            f"apps/connector/src/limits.py:7 in {CODE}",
+        ),
+        ({"code_locations": f"limits.py:7:{CODE}"}, None),
+    ],
+)
+def test_the_end_of_a_path_is_enough(ask, known, place):
+    (found,) = ask({"attributes": known | {"job_name": "jobs:a"}})
+    ((error,), _) = job.make_errors([found])
+    assert (f"place `{place}`" in error.text(1)) if place else ("place" not in error.text(1))
+
+
+def test_another_folder_of_the_container_is_fine(ask):
+    lines = OURS.replace("/app/", "/repo/") + LIBRARY.replace("/app/", "/repo/api/server/")
+    (found,) = ask({"exception_stacktrace": f"Traceback (most recent call last):\n{lines}Error: x"})
+    assert found["place"] == "api/real.py:7 in go"
+
+
+def test_an_error_names_its_service_if_there_are_several(ask, monkeypatch):
+    """Two of them can have the same route."""
+    monkeypatch.setattr(job.SETTINGS.errors, "services", ["api", "shop"])
+    ((error,), _) = job.make_errors(ask({"http_route": "/api/health"}))
+    assert error.name == "Api: an error in `/api/health`" and "- service `api`" in error.text(1)
+
+
+def test_an_event_and_a_scheduled_job_say_what_failed(ask, monkeypatch):
+    kept = {"event": "import.failed", "exception_type": "ValueError"}
+    other = {"trace_id": "01a3" * 8, "attributes": {"scheduler_job_id": "send-rent"}}
+    found = ask({"attributes": kept}, other)
+    assert job.make_errors(found) == ([], 2), "a stranger could have made up the names"
+    monkeypatch.setattr(job, "in_our_code", lambda *given: True)
+    names = {error.name for error in job.make_errors(found)[0]}
+    assert names == {"`ValueError` in `import.failed`", "An error in `send-rent`"}
 
 
 def test_the_error_that_began_first_comes_first(ask):

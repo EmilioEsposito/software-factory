@@ -65,6 +65,12 @@ def test_what_does_not_fit_decides_nothing(said):
     assert triage.read_list(said, 1)[1] == {}
 
 
+def test_a_reason_is_only_a_pointer():
+    said = f"Triage: {LIST.replace('It lost', 'It lost ' + 'more ' * 50)}"
+    ((_, why),) = triage.read_list(said, 1)[1].values()
+    assert why.startswith("It lost more") and why.endswith(" …") and len(why) <= triage.MAX_REASON
+
+
 def test_the_issue_keeps_what_was_decided(hub):
     record = triage.Record("owner/repo")
     record.give("Task", [error("`a`"), error("`b`")])
@@ -73,11 +79,12 @@ def test_the_issue_keeps_what_was_decided(hub):
     assert {n: e["name"] for n, e in known.items()} == {1: "`a`", 2: "`b`"}
     assert triage.Record("owner/repo").of_task("Another task") == {}
     why = "@somebody said --> <b> | `x`"
-    record.decide("`a`", "fixed", why, pull=7, run="42")
+    record.decide("`a`", "fixed", why, pull=7, session="https://session")
     record.save()
     body = hub.issue["body"]
     assert (
-        "| `'a'` | Fixed in #7 | `@somebody said --> <b> / 'x'` | 2026-12-22 09:00 | [log](" in body
+        "| `'a'` | Fixed in #7 | `@somebody said --> <b> / 'x'` | 2026-12-22 09:00 "
+        f"| [error]({known[1]['trace']}), [session](https://session) |\n" in body
     )
     assert "| `'b'` | Not decided yet |  |" in body
     assert body.split("<!-- state:")[1].count("-->") == 1
@@ -101,7 +108,7 @@ def test_old_decisions_go_and_the_text_stays_short_enough(hub):
     names = [f"`{n}` {'x' * 200}" for n in range(60)]
     record.give("Task", [error(name) for name in names])
     for name in record.entries:
-        record.decide(name, "ignore", "y" * 300, run="4" * 11, sha="0" * 40, start=triage.now())
+        record.decide(name, "ignore", "y" * triage.MAX_REASON, session="s" * 130, sha="0" * 40)
     record.save()
     assert len(record.entries) == triage.KEEP and len(hub.issue["body"]) < 65_536
     first = next(iter(record.entries))

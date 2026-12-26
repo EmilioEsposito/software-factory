@@ -124,11 +124,12 @@ class Task:
         self.listen(worker)
         self.follow(worker, before)
         pull = self.find_pull()
-        self.write_down(pull, start, base)  # already now, because the rest can take hours or fail
+        known = {"start": start, "sha": base, "session": worker.link}
+        self.write_down(pull, known)  # already now, because the rest can take hours or fail
         if not pull:
             if self.decided and stopped == DONE:
                 return f"{NOTHING} no error needs a change now. {self.record.link}"
-            said = worker.last_words()
+            said = self.last_words(worker)
             nothing = NOTHING in self.text and said.lstrip("*`").startswith(NOTHING)
             if nothing and stopped == DONE:
                 return said
@@ -143,7 +144,7 @@ class Task:
                 reasons.append("the agents may not merge anything yet (`FACTORY_AGENT_MERGES`)")
         except FactoryError as error:  # The owner can still use what is there.
             reasons = [str(error)]
-        self.write_down(pull, start, base)  # a fix can have been taken out since
+        self.write_down(pull, known)  # a fix can have been taken out since
         if not (pull := self.find_pull()):
             return f"Somebody closed or merged {link}, so this task is over."
         if self.commit not in (None, pull["head"]["sha"]):
@@ -162,16 +163,19 @@ class Task:
         self.decided |= {n: what for n, what in decided.items() if n in self.errors}
         return said
 
-    def write_down(self, pull: dict | None, start: str, commit: str) -> None:
+    def last_words(self, worker) -> str:
+        """For the public. About errors, the worker writes to the owner alone."""
+        return f"see {worker.link}" if self.errors else worker.last_words()
+
+    def write_down(self, pull: dict | None, known: dict) -> None:
         """Put the decisions into the issue. The owner has to look at some of the errors."""
         if not self.decided:
             return
         for number, (verdict, why) in self.decided.items():
-            error, known = self.errors[number], {}
-            known["pull"] = pull["number"] if pull and verdict == "fixed" else None
-            known["fixes"] = error["fixes"] + bool(known["pull"])
-            known |= {"start": start, "sha": commit, "run": os.environ["GITHUB_RUN_ID"]}
-            self.record.decide(error["name"], verdict, why, **known)
+            error = self.errors[number]
+            fix = pull["number"] if pull and verdict == "fixed" else None
+            fixes = error["fixes"] + bool(fix)
+            self.record.decide(error["name"], verdict, why, pull=fix, fixes=fixes, **known)
             github.report(f"- {error['name']}: {triage.VERDICTS[verdict]}. {why}")
         self.record.save()
         if ask := [
@@ -201,7 +205,7 @@ class Task:
                 raise FactoryError("somebody closed the pull request")
             # An argument can convince a reviewer, but not a program or a test.
             if pull["head"]["sha"] == self.commit and not self.passed:
-                said = worker.last_words()
+                said = self.last_words(worker)
                 raise FactoryError(f"{what} The worker changed nothing and says: {said}")
             try:
                 return self.check(pull)
