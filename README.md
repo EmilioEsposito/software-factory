@@ -10,11 +10,12 @@ bots open, approve and merge the pull requests.
 | --- | --- | --- | --- |
 | [Dependency factory](docs/dependency_factory.md) | Every day, on open Dependabot alerts | Raises the version, checks each package against npm or PyPI, and merges when the tests pass. No AI is involved | Nobody. Fixed rules and the tests decide |
 | [Factory agent](docs/factory_agent.md) | On a task, from the other two or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
+| [A task from an issue](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | Gives the agent that issue | The same |
 | [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent one error, as facts without its text | The same |
 
 ## How a repository uses it
 
-The code is here. A repository has its settings, and three short workflows that call the ones here:
+The code is here. A repository has its settings, and four short workflows that call the ones here:
 
 ```text
 your repository
@@ -28,6 +29,7 @@ your repository
     └── workflows
         ├── dependency_factory.yml    when it runs, and with which version of the factory
         ├── factory_agent.yml
+        ├── issue_task.yml
         └── logfire_investigate.yml
 ```
 
@@ -55,6 +57,7 @@ in its workflows.
 | [dependency_factory.py](src/dependency_factory.py) | Picks the routine updates, makes them and merges them |
 | [factory_agent.py](src/factory_agent.py) | Takes one task from its first message to the merge |
 | [report_failure.py](src/report_failure.py) | Tells the owner when a task stopped, also because of a mistake in the settings |
+| [issue_task.py](src/issue_task.py) | Gives an issue to the agent, if the owner wrote it |
 | [logfire_investigate.py](src/logfire_investigate.py) | Finds the next error for the agent |
 | [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
 | [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |

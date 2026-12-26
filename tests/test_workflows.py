@@ -13,12 +13,13 @@ import claude_gha
 import dependency_factory
 import factory_agent
 import github
+import issue_task
 import lockfiles
 from settings import SETTINGS
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(factory_agent.__file__).parent
-LANES = ("dependency_factory", "factory_agent", "logfire_investigate")
+LANES = ("dependency_factory", "factory_agent", "issue_task", "logfire_investigate")
 
 
 def read(path: Path) -> dict:
@@ -183,6 +184,15 @@ def test_the_errors_have_a_key_of_their_own():
     assert job["permissions"] == needs
 
 
+def test_only_the_label_gives_an_issue_to_the_agents():
+    (job,) = SHARED["issue_task"]["jobs"].values()
+    assert f"github.event.label.name == '{issue_task.LABEL}'" in job["if"]
+    assert "environment" not in job and "secrets." not in json.dumps(job)
+    assert job["permissions"] == {"actions": "write", "contents": "read", "issues": "write"}
+    # What GitHub allows for a pull request from a fork must never start it.
+    assert caller("issue_task")["on"] == {"issues": {"types": ["labeled"]}}
+
+
 # --- The files that a repository copies --------------------------------------
 
 
@@ -194,10 +204,13 @@ def test_the_example_calls_each_workflow_correctly(lane):
     (job,) = config["jobs"].values()
     ours = f"EmilioEsposito/software-factory/.github/workflows/{lane}.yml"
     assert job["uses"] == f"{ours}@main"
+    needs = {"inputs": {}, "secrets": {}} | (needs or {})
     required = {name for name, about in needs["inputs"].items() if about.get("required") == "true"}
-    assert required <= job["with"].keys() <= needs["inputs"].keys()
+    assert required <= job.get("with", {}).keys() <= needs["inputs"].keys()
     # A secret of the environment arrives only if the caller names it, although it is empty there.
-    assert job["secrets"] == {name: f"${{{{ secrets.{name} }}}}" for name in needs["secrets"]}
+    assert job.get("secrets", {}) == {
+        name: f"${{{{ secrets.{name} }}}}" for name in needs["secrets"]
+    }
     # The most that one of the jobs asks for. With less, GitHub refuses the run.
     most = {}
     for called in SHARED[lane]["jobs"].values():
@@ -219,7 +232,7 @@ def test_the_example_leaves_only_version_files_to_the_bots():
 
 
 def test_what_a_person_can_type_is_the_same_in_both_files():
-    for lane in LANES:
+    for lane in set(LANES) - {"issue_task"}:  # it starts with a label
         typed = caller(lane)["on"]["workflow_dispatch"]["inputs"]
         needs = SHARED[lane]["on"]["workflow_call"]["inputs"]
         assert typed == {name: needs[name] for name in typed}
