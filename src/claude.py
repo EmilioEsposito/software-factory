@@ -157,7 +157,10 @@ class Agent:
     def new_tokens(self) -> tuple[str, str]:
         """One for Git and one for GitHub's tools."""
         if self.kind == "worker":
-            return self.bot.token(contents="write"), self.bot.token(pull_requests="write")
+            # In a private repository, only a token that can read the branch may open the pull
+            # request. Without that, GitHub says "not all refs are readable".
+            for_tools = self.bot.token(pull_requests="write", contents="read")
+            return self.bot.token(contents="write"), for_tools
         # With Git, the reviewer can only read. Its other token has every permission of its App,
         # because GitHub counts an approval only from a bot that is allowed to write.
         return self.bot.token(contents="read"), self.bot.token()

@@ -42,6 +42,8 @@ OFFER = "Find the cause. If it is fixed already, start your last message with `N
 BRANCH, PULL = "factory-agent/42-1", "https://github.com/owner/repo/pull/9"
 OLD_BRANCH, OLD_PULL = "factory-agent/41-1", "https://github.com/owner/repo/pull/8"
 WORKER, REVIEWER = "worker-bot[bot]", "reviewer-bot[bot]"
+# In a private repository, GitHub opens a pull request only for a token that can read the branch.
+FOR_TOOLS = {"pull_requests": "write", "contents": "read"}
 KEYS = {name: rsa.generate_private_key(65537, 2048) for name in ("worker", "reviewer")}
 LOG = "pytest\tRun tests\t2026-01-01T00:00:00Z E   assert 1 == 2"
 HOLD = Hold(date(2999, 1, 1), "it breaks")
@@ -539,7 +541,7 @@ def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
         {**here, "permissions": {"contents": "read"}},  # so the reviewer cannot push
     ]
     assert [cloud.tokens[auth["token"]] for auth in vaults] == [
-        {**here, "permissions": {"pull_requests": "write"}},
+        {**here, "permissions": FOR_TOOLS},
         here,  # GitHub counts an approval only from a bot that may write
     ]
     assert (worker["vault_ids"], reviewer["vault_ids"]) == (["vault_1"], ["vault_2"])
@@ -613,7 +615,7 @@ def test_a_problem_goes_back_to_the_worker(cloud, hub, agree, found_by, told):
     assert old != new["authorization_token"]
     assert cloud.tokens[old] == cloud.tokens[new["authorization_token"]]
     (renewed,) = cloud.sent("/v1/vaults/vault_1/credentials/credential_1")
-    assert cloud.tokens[renewed["auth"]["token"]]["permissions"] == {"pull_requests": "write"}
+    assert cloud.tokens[renewed["auth"]["token"]]["permissions"] == FOR_TOOLS
     # Its new limit is what the reviewers have left of the task's limit.
     (raised,) = cloud.sent("/v1/sessions/session_1")
     left = "400" if found_by == "reviewer" else "500"
