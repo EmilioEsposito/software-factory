@@ -321,8 +321,9 @@ class Task:
                 author = (item["user"] or {}).get("login")
                 if author not in known or not item["body"] or only not in (None, item[belongs_to]):
                     continue
-                where = "review"
-                if kind == "comments":
+                if kind == "reviews":
+                    where = f"review of `{item['commit_id']}`"
+                else:
                     line = item["line"] or item["original_line"]
                     where = f"comment {item['id']} on {item['path']}, line {line}"
                 parts.append(f"## {author}, {where}\n\n{textwrap.indent(item['body'], '> ')}")
