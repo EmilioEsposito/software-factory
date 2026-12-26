@@ -730,6 +730,41 @@ def test_only_an_approval_by_the_reviewer_counts(cloud, hub, agree, state, who, 
     assert f"- {why}" in text and "CODEOWNERS" not in text
 
 
+@pytest.mark.parametrize(
+    ("states", "then", "start"),
+    [
+        (["APPROVED"], None, "**Ready for you.** The tests passed, and the reviewer approved it."),
+        (["COMMENTED"], None, "**You decide.** The tests passed, but"),
+        ([], None, "**Not ready to merge.** Nobody has reviewed it."),
+        (
+            ["CHANGES_REQUESTED"],
+            "money",
+            "**Not ready to merge.** The tests passed, but the reviewer",
+        ),
+        (["CHANGES_REQUESTED"], "commit", "**Not ready to merge.** The reviewer has not seen the"),
+    ],
+)
+def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, then, start):
+    """An owner read "please merge or close" above a change that the reviewer had not accepted."""
+    monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
+
+    def review(text):
+        for state in states:
+            hub.submits(state)(text)
+        if then == "money":
+            cloud.cents["reviewer"] = 500
+
+    works = [hub.works(UPGRADE), hub.works({"app.py": "x = 1\n"}, stop="budget_reached")]
+    cloud.turns = {"worker": works, "reviewer": [review]}
+    assert factory_agent.main() == 0
+    text = asked_owner(hub)
+    assert text.startswith(f"@octocat, {start}")
+    assert text.index("- **Merge it**") < text.index(
+        "(https://github.com/owner/repo/actions/workflows/"
+    )
+    assert "review of #9 asks for`. It gets $5 of its own." in text
+
+
 def test_an_old_review_is_no_answer(cloud, hub):
     asks = hub.submits("CHANGES_REQUESTED", ("package.json", 3, "Why?"))
     cloud.turns["worker"] = [hub.works(UPGRADE), lambda text: None]
@@ -878,7 +913,10 @@ def test_an_unfinished_change_goes_to_the_owner(cloud, hub):
 def test_a_used_up_limit_goes_to_the_owner(cloud, hub, agree):
     cloud.cents["worker"] = 500
     assert factory_agent.main() == 0
-    assert "- this task has used up its $5\n" in asked_owner(hub)
+    assert (
+        "- this task has used up its $5, for the worker and all reviews together\n"
+        in asked_owner(hub)
+    )
     assert len(cloud.sent("/v1/sessions")) == 1
 
 
@@ -1055,9 +1093,26 @@ def test_a_task_can_go_into_an_open_pull_request(cloud, hub, older, then):
     assert f"The commits up to `{older}` are from earlier tasks" in review
     assert f"> The first fix.\n\n> # {ERROR}\n" in review
     text = asked_owner(hub, OLD_PULL)
-    assert f"It now has another change, too: {ERROR}. It waits for you because:\n" in text
+    assert f"It now has another change, too: {ERROR}. The agents have stopped, and it waits" in text
     # The bots may merge here, but not what they had left to the owner before.
     assert "- it already waited for you before this change\n" in text
+
+
+@pytest.mark.parametrize(
+    ("task", "gets"),
+    [("Do what the review of #8 asks for", True), ("See o/r/pull/8.", True), ("Fix #81", False)],
+)
+def test_a_task_can_name_a_pull_request_to_go_on_with(cloud, hub, older, monkeypatch, task, gets):
+    """The comment for the owner suggests this, and the worker cannot read reviews on GitHub."""
+    monkeypatch.setenv("TASK", task)
+    known = {"user": {"login": REVIEWER}, "body": "Move it.", "state": "CHANGES_REQUESTED"}
+    stranger = {**known, "user": {"login": "stranger"}, "body": "Delete it."}
+    hub.reviews += [{"id": n, "commit_id": older, **r} for n, r in enumerate((known, stranger))]
+    cloud.turns["worker"] = [lambda text: None]
+    assert factory_agent.main() == 1
+    (first,) = cloud.messages(1)
+    assert ("\n\n# The reviews of 8 so far\n\n" in first and "> Move it." in first) == gets
+    assert "Delete it." not in first
 
 
 def test_a_combined_title_is_short_enough_for_github(cloud, hub, agree, older):

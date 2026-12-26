@@ -112,7 +112,12 @@ gets a stand-in.
 | What the reviewer wants a person to decide | [Its prompt](../src/prompts/reviewer.md) |
 | Everything, until the repository variable `FACTORY_AGENT_MERGES` is `true` | `gh variable set FACTORY_AGENT_MERGES --body true` |
 
-The pull request then asks for the owner's review and says why, and the owner merges or closes it.
+The pull request then asks for the owner's review. The comment starts with whether the change is ready,
+which depends on the tests and on the last review. Then it says why it waits, and what the owner can
+do: merge it, let the agents go on with a new task, talk it over, or close it.
+
+To let the agents go on, name the pull request in the new task, such as `Do what the review of #12
+asks for`. The worker then gets the reviews of it. The new task has the whole amount again.
 
 To talk it over first, "Continue with Claude" in that comment
 [opens Claude Code](https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions) with a message
