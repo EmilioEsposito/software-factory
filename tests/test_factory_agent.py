@@ -260,6 +260,7 @@ class GitHub:
         self.pulls: list[dict] = []
         self.reviews: list[dict] = []
         self.comments: list[dict] = []
+        self.replies: list[tuple[str, str]] = []  # to comments, by a worker on Codex
         self.decision = "APPROVED"  # what GitHub makes of the reviews and the rules for main
         self.tests: list = ["success"]  # how the next runs end; the last one repeats
         self.tested: list[str] = []
@@ -378,6 +379,15 @@ class GitHub:
                 return LOG
             case ("pr", "ready", _, "--undo") if not self.drafts:
                 raise FactoryError("Resource not accessible by integration")
+            case ("api", "repos/owner/repo/pulls", *fields):
+                asked = dict(field.split("=", 1) for field in fields[1::2])
+                assert (asked["base"], asked["draft"]) == ("main", "true")
+                self.git("rev-parse", "--verify", asked["head"])  # GitHub needs the branch first
+                self.open(asked["head"], PULL, asked["title"], asked["body"])
+                return ""
+            case ("api", path, "-f", body) if path.endswith("/replies"):
+                self.replies.append((path, body.removeprefix("body=")))
+                return ""
             case ("api", _, "-f", "reviewers[]=octocat") | ("pr", "ready" | "comment", *_):
                 return ""
         raise AssertionError(words)

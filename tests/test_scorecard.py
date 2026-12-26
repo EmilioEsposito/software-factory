@@ -100,6 +100,14 @@ def test_a_cost_that_openai_did_not_say_is_no_price():
     assert [(one["dollars"], one["known"]) for one in found] == [(0.78, False), (1.14, True)]
 
 
+def test_a_worker_on_codex_counts_too():
+    start = "The worker is at work on Codex, in session `s`"
+    text = "The worker stopped: done. Cost: $9.00"  # the text of a task comes first
+    price = scorecard.read_try(log(text, start, "The worker stopped: done. Cost: $1.10"))
+    guess = scorecard.read_try(log(text, start, "The worker stopped: done. Cost: $8.00"))
+    assert [(one["dollars"], one["known"]) for one in (price, guess)] == [(1.1, True), (0, False)]
+
+
 @pytest.mark.parametrize(
     ("line", "end"),
     [
