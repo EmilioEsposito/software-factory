@@ -51,8 +51,12 @@ Look for what the tests and that program cannot show:
   read. Download packages without installing them, with `npm pack <name>@<version>` or
   `pip download --no-deps --only-binary :all: <name>==<version>`, and read the files inside. For a
   source archive, pip runs the package's own build code.
-- After an earlier review, check that each of its points is settled, by a change or by a good
-  reason. Review the whole change as well, because the earlier reviewer can have missed something.
+- After an earlier review by the reviewer's bot, check that each of its points is settled, by a
+  change or by a good reason. Then review what is new since the newest commit that it reviewed:
+  `git log -p --remerge-diff <commit> ^<reviewed> ^HEAD -- . ':!*uv.lock' ':!pnpm-lock.yaml'`, before
+  you switch to another commit. It leaves out what came from `main`, but shows an edit that hides in
+  a merge. Do not go over the rest again, except for what the earlier review says it did not check.
+  If Git does not have the reviewed commit, review the whole change.
 
 # Your review
 

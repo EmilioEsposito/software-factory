@@ -51,7 +51,8 @@ request. Keeping the two roles apart is called separation of duties, or the four
 
 It is also why the reviewer does not fix what it finds: nobody would have reviewed the fix. It
 writes the fix into its comment, and the worker's session continues with that. A new reviewer then
-looks at the result.
+checks that each point is settled, and reviews only what is new since the earlier review. Going over
+all of it again could use up the task's money before a verdict.
 
 **No agent sees a token.** Only the program can sign in as the bots, and only in a workflow on
 `main`. It gets tokens that last an hour, and new ones each time it wakes the worker. Anthropic
@@ -93,8 +94,8 @@ task that a person starts, the worker reads its open pull requests and decides:
 
 A pull request can only be merged or undone as a whole, so the worker combines only what belongs
 together. After an addition, the title and the text name both tasks. GitHub cancels the earlier
-approval, and the tests, the checks and a new reviewer go over all of it again. Until then it is a
-draft, which nobody can merge. Then the owner decides, because it already waited for them.
+approval. The tests and the checks go over all of it again, and a new reviewer over what is new.
+Until then it is a draft, which nobody can merge. Then the owner decides, because it already waited for them.
 
 An upgrade always gets a pull request of its own, and the workflows start no other while it is open:
 both would change the same lockfiles.
