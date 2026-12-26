@@ -14,25 +14,36 @@ import json
 import os
 import sys
 
-UNUSED = "1Password has keys that worker_keys does not name: "
+SETTING = "worker_keys in .github/software-factory/settings.toml"
+UNUSED = "The factory's 1Password Environment has keys that the settings do not name: "
+UNUSED_FIX = f". The worker does not get them. Add them with their hosts to {SETTING}, or delete them in 1Password."
 
 
 async def read(client, names: set[str]) -> dict[str, str]:
     """Read these keys, unless the account can reach anything else or one of them is not there.
 
-    Another key in the Environment only gets a line in the log, so that the owner can add one before
+    Another key in the Environment only gets a warning, so that the owner can add one before
     the settings name it. Its value never leaves this program.
     """
     environments = await client.environments.list()
     if len(environments) != 1 or await client.vaults.list():
-        sys.exit("the service account has to reach exactly one Environment and no vault")
+        sys.exit(
+            "the service account has to reach exactly one Environment and no vault. Its access cannot be "
+            "changed, so create a new one in 1Password and save its token as OP_SERVICE_ACCOUNT_TOKEN"
+        )
     found = await client.environments.list_secrets(environments[0].id, reveal=True)
     there = sorted(key.name for key in found)
-    if len(set(there)) != len(there) or not names <= set(there):
-        has = ", ".join(there) or "nothing"
-        sys.exit(f"worker_keys and the Environment differ, which has {has}")
+    if missing := sorted(names - set(there)):
+        sys.exit(
+            f"the factory's 1Password Environment lacks {', '.join(missing)}. Add what is missing there, "
+            f"or remove it from {SETTING}. The Environment has {', '.join(there) or 'nothing'}"
+        )
+    if twice := sorted({name for name in there if there.count(name) > 1}):
+        sys.exit(
+            f"the factory's 1Password Environment has {', '.join(twice)} more than once. Keep only one there"
+        )
     if more := [name for name in there if name not in names]:
-        print(f"{UNUSED}{', '.join(more)}", file=sys.stderr)
+        print(f"{UNUSED}{', '.join(more)}{UNUSED_FIX}", file=sys.stderr)
     return {key.name: key.value for key in found if key.name in names}
 
 
@@ -50,4 +61,7 @@ if __name__ == "__main__":
     try:
         asyncio.run(asyncio.wait_for(main(), 60))
     except Exception as error:  # Its text could quote what it got.
-        sys.exit(f"1Password did not answer as expected ({type(error).__name__})")
+        sys.exit(
+            f"1Password did not answer as expected ({type(error).__name__}). Run it again. If that does not "
+            "help, check in 1Password that the service account of OP_SERVICE_ACCOUNT_TOKEN still works"
+        )

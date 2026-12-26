@@ -179,8 +179,8 @@ and it sees the answers. So give it a key that opens nothing of value:
    people use may trust it, not even your development site.
 2. In 1Password, create an Environment with the names in `worker_keys`, and a service account that can
    read this one Environment and no vault. The program refuses an account that can read more. You can
-   add a key there before `worker_keys` names it. Until then the worker does not get it, and the log
-   says so.
+   add a key there before `worker_keys` names it. Until then the worker does not get it, and a
+   warning on the run says so.
 3. Save the service account's token in the GitHub environment `factory`:
 
    ```bash
