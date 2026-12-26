@@ -27,7 +27,7 @@ from settings import FactoryError
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOKEN = ""  # The program moves it here from the environment, so no other command can see it.
-MODEL, EFFORT = "claude-opus-5-6", "medium"
+EFFORT = "medium"
 MAX_MINUTES = 50
 MAX_RELEASES = 40  # how many versions of packages the reviewer gets to read
 
@@ -76,7 +76,7 @@ def program() -> Path:
     raise FactoryError(f"Claude Code {VERSION} has no program in it")
 
 
-def command(cents: int, system: Path) -> list[str]:
+def command(cents: int, system: Path, model: str) -> list[str]:
     return [
         str(program()),
         "--print",
@@ -88,7 +88,7 @@ def command(cents: int, system: Path) -> list[str]:
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
-        *("--model", MODEL),
+        *("--model", model),
         *("--effort", EFFORT),
         *("--max-budget-usd", f"{cents / 100:.2f}"),
         *("--system-prompt-file", str(system)),
@@ -114,10 +114,13 @@ class Agent:
     """A reviewer, at work in a process of its own."""
 
     ROLES = ("reviewer",)
+    MODELS = ("claude-opus-5-6", "claude-sonnet-5-6")
     NEEDS = (KEY,)
     HIDES_KEYS = False
 
-    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
+    def __init__(
+        self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
+    ):
         self.kind, self.bot, self.text, self.spent = kind, bot, text, cents
         self.said, self.process = "", None
         # The program wrote this first line, and what others wrote only comes later.
@@ -129,13 +132,13 @@ class Agent:
         self.number, self.commit = asked.groups()
         self.temporary = tempfile.TemporaryDirectory()
         try:
-            self.start(commit, cents)
+            self.start(commit, cents, model)
         except BaseException:
             self.close()
             raise
         github.report(f"The {kind} is at work with Claude Code in this job: {title}")
 
-    def start(self, base: str, cents: int) -> None:
+    def start(self, base: str, cents: int, model: str) -> None:
         top = Path(self.temporary.name)
         work, home = top / "work", top / "home"
         work.mkdir()
@@ -151,7 +154,7 @@ class Agent:
             (top / "errors.txt").open("w") as errors,
         ):
             self.process = subprocess.Popen(
-                command(cents, system),
+                command(cents, system, model),
                 cwd=work,
                 env=environment(home),
                 stdin=text,

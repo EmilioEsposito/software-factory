@@ -142,6 +142,17 @@ def test_the_reviewer_can_only_read(reviewer):
     assert "of-the-plan" not in json.dumps(words) and "token-" not in json.dumps(got)
 
 
+@pytest.mark.parametrize(
+    ("setting", "model"),
+    [("claude-gha", "claude-opus-5-6"), ("claude-gha/claude-sonnet-5-6", "claude-sonnet-5-6")],
+)
+def test_the_settings_can_name_the_model(reviewer, monkeypatch, setting, model):
+    monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
+    assert factory_agent.main() == 0
+    words = reviewer.got()["words"]
+    assert words[words.index("--model") + 1] == model
+
+
 def test_no_other_command_sees_the_token(reviewer, monkeypatch):
     seen = []
 
@@ -251,8 +262,8 @@ def test_the_earlier_review_has_to_be_from_the_bot():
     assert agent.reviewed() is None
 
 
-def test_both_kinds_of_claude_use_the_same_model():
-    assert claude_gha.MODEL == claude.definition("reviewer", "o/r")["model"]["id"]
+def test_both_kinds_of_claude_have_the_same_models():
+    assert claude_gha.Agent.MODELS == claude.Agent.MODELS
 
 
 # --- The packages that it gets to read ---------------------------------------

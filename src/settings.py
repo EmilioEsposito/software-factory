@@ -32,7 +32,7 @@ class Hold:
 
 @dataclass
 class Agents:
-    worker: str  # the platform that it runs on
+    worker: str  # its platform, or "platform/model"
     reviewer: str
     allowed_hosts: list[str]  # what both can reach besides npm, PyPI and the repository
     owner_packages: list[str]  # patterns for the packages that only the owner may change

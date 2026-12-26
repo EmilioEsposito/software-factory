@@ -109,10 +109,13 @@ class Platform(Protocol):
     """
 
     ROLES: tuple[str, ...]  # "worker", "reviewer" or both
+    MODELS: tuple[str, ...]  # that a repository can choose from; the first is the default
     NEEDS: tuple[str, ...]  # the variables and secrets that it cannot work without
     HIDES_KEYS: bool  # whether the worker's container gets a stand-in for each of `worker_keys`
 
-    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
+    def __init__(
+        self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
+    ):
         """Start on this commit of `main`. The platform itself stops the agent at `cents`."""
 
     def finish(self) -> str:

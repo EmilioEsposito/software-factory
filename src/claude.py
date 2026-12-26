@@ -44,12 +44,12 @@ AGENTS = {
 }
 
 
-def definition(kind: str, repo: str) -> dict:
+def definition(kind: str, repo: str, model: str) -> dict:
     """An agent as Anthropic stores it. The two differ in their prompt and their GitHub tools."""
     name, *on_github = AGENTS[kind]
     return {
         "name": name,
-        "model": {"id": "claude-opus-5-6", "effort": "medium"},
+        "model": {"id": model, "effort": "medium"},
         "system": instructions(kind, repo),
         "mcp_servers": [GITHUB_TOOLS],
         "tools": [
@@ -142,6 +142,7 @@ class Agent:
     """The worker or a reviewer, at work in its container."""
 
     ROLES = ("worker", "reviewer")
+    MODELS = ("claude-opus-5-6", "claude-sonnet-5-6")
     NEEDS = (
         "ANTHROPIC_FEDERATION_RULE_ID",
         "ANTHROPIC_ORGANIZATION_ID",
@@ -158,18 +159,21 @@ class Agent:
         title: str,
         text: str,
         cents: int,
+        model: str,
         keys: dict[str, str] | None = None,
     ):
         self.kind, self.bot, self.last_stop = kind, bot, None
         self.client = sign_in()
         self.vault = self.client.beta.vaults.create(display_name=title[:200]).id
         try:
-            self.start(commit, title, text, cents, keys or {})
+            self.start(commit, title, text, cents, model, keys or {})
         except BaseException:
             self.close()  # nobody else knows this vault, and a key in it would stay valid
             raise
 
-    def start(self, commit: str, title: str, text: str, cents: int, keys: dict[str, str]) -> None:
+    def start(
+        self, commit: str, title: str, text: str, cents: int, model: str, keys: dict[str, str]
+    ) -> None:
         client, kind, bot = self.client, self.kind, self.bot
         for_git, for_tools = self.new_tokens()
         access = {"type": "static_bearer", "mcp_server_url": GITHUB_TOOLS["url"]}
@@ -185,7 +189,7 @@ class Agent:
             "authorization_token": for_git,
         }
         self.id = client.beta.sessions.create(
-            agent=sync(client.beta.agents, definition(kind, bot.repo)).id,
+            agent=sync(client.beta.agents, definition(kind, bot.repo, model)).id,
             environment_id=sync(client.beta.environments, environment(kind)).id,
             title=title,
             resources=[repository],

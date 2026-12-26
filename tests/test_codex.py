@@ -181,7 +181,9 @@ def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa
     assert session["review"] == "auto_review" and session["vault_ids"] == ["vault_1"]
     agent, place = session["agent"], session["environment"]
     github_tools, web = agent["tools"]
-    names = {tool["name"] for tool in claude.definition("reviewer", "o/r")["tools"][1]["configs"]}
+    names = {
+        tool["name"] for tool in claude.definition("reviewer", "o/r", "m")["tools"][1]["configs"]
+    }
     assert set(github_tools["allowed_tools"]) == names and web["mode"] == "disabled"
     assert agent["multi_agent"] == {"enabled": False}
     # The same hosts as on Claude, so not GitHub.
@@ -285,6 +287,15 @@ def test_a_missing_variable_stops_the_task_first(openai, hub, cloud, monkeypatch
     assert factory_agent.main() == 1
     assert why_it_failed() == f"'codex' needs these from the repository on GitHub: {missing}"
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
+
+
+@pytest.mark.parametrize(
+    ("setting", "model"), [("codex", "gpt-6.3-astra"), ("codex/gpt-6.2-sol", "gpt-6.2-sol")]
+)
+def test_the_settings_can_name_the_model(openai, hub, monkeypatch, setting, model):  # noqa: F811
+    monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
+    assert factory_agent.main() == 0
+    assert openai.created()["agent"]["model"] == model
 
 
 def test_codex_cannot_be_the_worker_yet(openai, hub, cloud, monkeypatch):  # noqa: F811
