@@ -39,6 +39,12 @@ COST = re.compile(r"^(?:The \w+|It) stopped.*?\$(\d+\.\d\d)")
 STOPPED = re.compile(r"\*\*Stopped:\*\* (.*)")
 # `github.explain` names the place only for a mistake in our own code or a service that failed.
 BROKE = re.compile(r"^\w+ at \w+\.py:\d+: ")
+# What factory_agent.py prints when a change goes back to the worker, and who found the reason.
+FOUND = {
+    "A program refuses this change": "program",
+    "The tests on the pull request fail": "tests",
+    "The reviewer asks for changes": "reviewer",
+}
 REPAIR = re.compile(r"\b(revert|fix|repair|restore|hotfix)", re.IGNORECASE)
 
 
@@ -193,6 +199,9 @@ def read_try(log: str) -> dict:
         "dollars": paid / 100,
         "on_plan": on_plan / 100,
         "fixes": max(sum(line.startswith("The worker stopped") for line in lines) - 1, 0),
+        "found_by": dict(
+            Counter(who for line in lines for start, who in FOUND.items() if line.startswith(start))
+        ),
         "pull": int(pull[-1]) if pull else None,
         "end": end,
         "why": why,
@@ -393,6 +402,11 @@ def report(facts: dict) -> str:
         ],
         ["Merged by the factory itself", share(sum(p["by_factory"] for p in merged), len(merged))],
         ["Went back to the worker", f"{sum(t['fixes'] for t in tries)} times"],
+        [
+            "Found something before the merge",
+            count(who for t in tries for who, times in t["found_by"].items() for _ in range(times))
+            + f". The owner's 👎: {sum(p['answer'] == 'no' for p in merged)}",
+        ],
         [
             "Waited for the owner",
             f"{statistics.median(waits):.1f} hours (median)" if waits else "-",

@@ -8,6 +8,12 @@ has the evidence and the costs, and [a second page](https://claude.ai/artifact/Q
 proposes how the agents could earn more freedom. Only the owner can open those two, because they
 describe private repositories.
 
+## The aim
+
+The owner looks only at a high risk, or at a business or judgment call. Everything else rests on proof
+that tests and AI reviewers check, because a person who approves everything only stamps it.
+[More on that](risk.md#where-a-person-adds-something).
+
 ## Works now
 
 - [A label gives an issue to the agents](issue_task.md).

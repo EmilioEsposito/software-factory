@@ -16,7 +16,7 @@ RATING = {
         "failure": "A door is | blue",
         "noticed": "user",
     },
-    **{"undo": "clean", "unproven": "", "harm": 1, "chance": 10},
+    **{"undo": "clean", "unproven": "", "decision": "", "harm": 1, "chance": 10},
 }
 PULL = {
     **{"number": 9, "link": "link", "kind": "code", "outcome": "merged", "newest": "bbb"},
@@ -35,7 +35,7 @@ def facts(*pulls, **more) -> dict:
         ({}, "aaa", "the reviewer found a fault"),
         ({}, "bbb", "fine"),
         ({"watched": False}, "bbb", None),
-        ({"watched": False, "answer": "yes"}, "bbb", "fine"),
+        ({"watched": False, "answer": "yes"}, "bbb", None),  # nobody saw it work
         ({"answer": "no"}, "bbb", "the owner's 👎"),
         ({"changed_later": [{"repair": True}]}, "bbb", "repaired later"),
         ({"changed_later": [{"repair": False}]}, "bbb", "fine"),

@@ -26,7 +26,7 @@ from settings import FactoryError
 CRITERIA = Path(__file__).with_name("prompts") / "risk.md"
 FIELDS = {
     **{"type": str, "evidence": list, "failure": str, "noticed": str, "undo": str},
-    **{"unproven": str, "harm": int, "chance": int},
+    **{"unproven": str, "decision": str, "harm": int, "chance": int},
 }
 MOST = 90_000  # characters of a diff that the AI gets to read
 LOCKS = (":!*uv.lock", ":!*pnpm-lock.yaml")
@@ -155,7 +155,8 @@ def outcome(pull: dict, commit: str) -> str | None:
         return "repaired later"
     if pull["failed_on_main"]:
         return "something failed on main"
-    return "fine" if pull["watched"] or pull["answer"] == "yes" else None
+    # A 👍 says that looking added nothing. It does not show that the change is right.
+    return "fine" if pull["watched"] else None
 
 
 def pairs(rated: list[tuple[int, str]]) -> str:
@@ -193,6 +194,7 @@ def report(facts: dict) -> str:
             [
                 *(rating["chance"], rating["harm"], f"[{number}]({pull['link']}){version}"),
                 *(rating["type"], end or "too early to say", rating["failure"]),
+                rating.get("decision") or "-",
             ]
         )
     if not by_criteria:
@@ -212,6 +214,7 @@ def report(facts: dict) -> str:
     ]
     if rows:
         head = ["Chance", "Harm", "Change", "Type", "What happened", "What the AI feared"]
+        head.append("What only the owner can decide")
         parts.append(table(head, rows))
     if waiting:
         parts.append(

@@ -27,6 +27,7 @@ Every field is text, except `evidence`, which is a list, and the two numbers.
 | `noticed` | Who would notice, and how soon: `tests`, `alert`, `user` or `nobody` |
 | `undo` | `clean` if one revert puts everything back. `leaves traces` if data, messages, payments or something at another company stay changed |
 | `unproven` | What matters here and neither a test nor the author checked. Empty if there is nothing |
+| `decision` | The business or judgment call in this change that only the owner of the product can make, as one question. Empty if there is none. "Is this correct?" is no such question, because tests and a reviewer answer that better than a busy person |
 | `harm` | How bad `failure` would be: 1 is a blemish, 2 is a feature that fails for some people, 3 is a feature that fails for most people or a wrong result that somebody relies on, 4 is lost data, lost money, a leak, or a message that nobody can take back |
 | `chance` | From 0 to 100: how likely it is that this change needs a repair or a revert within 14 days, or that a careful reviewer would find a real fault in it now |
 
