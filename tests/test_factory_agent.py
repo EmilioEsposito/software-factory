@@ -1365,8 +1365,21 @@ def grants(environments=("one",), vaults=(), keys=("KEY",)):
     )
 
 
-def test_1password_gives_exactly_the_keys_that_the_settings_name():
+def test_1password_gives_exactly_the_keys_that_the_settings_name(capsys):
     assert asyncio.run(read_keys.read(grants(), {"KEY"})) == {"KEY": "v"}
+    assert capsys.readouterr().err == ""
+    more = grants(keys=("KEY", "MORE"))
+    assert asyncio.run(read_keys.read(more, {"KEY"})) == {"KEY": "v"}
+    assert capsys.readouterr().err == f"{read_keys.UNUSED}MORE\n"
+
+
+def test_the_log_names_a_key_without_hosts_and_nothing_else(
+    cloud, hub, agree, one_password, capsys
+):
+    one_password.stderr = f"a value: v\n{read_keys.UNUSED}MORE, OTHER\n{read_keys.UNUSED}a value\n"
+    assert factory_agent.main() == 0
+    log = capsys.readouterr().out
+    assert f"{read_keys.UNUSED}MORE, OTHER\n" in log and "a value" not in log
 
 
 @pytest.mark.parametrize(
@@ -1375,7 +1388,7 @@ def test_1password_gives_exactly_the_keys_that_the_settings_name():
         ({"environments": ("one", "two")}, "exactly one Environment and no vault"),
         ({"environments": ()}, "exactly one Environment and no vault"),
         ({"vaults": ("Private",)}, "exactly one Environment and no vault"),
-        ({"keys": ("KEY", "MORE")}, "the Environment differ, which has KEY, MORE"),
+        ({"keys": ("MORE",)}, "the Environment differ, which has MORE"),
         ({"keys": ("KEY", "KEY")}, "the Environment differ, which has KEY, KEY"),
         ({"keys": ()}, "the Environment differ, which has nothing"),
     ],

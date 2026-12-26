@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 import github
+import read_keys
 from settings import FOLDER, SETTINGS, FactoryError
 
 DONE = "done"  # what a platform says when an agent did its part and stopped
@@ -84,6 +85,10 @@ def worker_keys(token: str) -> dict[str, str]:
     if done.returncode:
         said = (done.stderr.strip().splitlines() or ["no reason"])[-1]
         raise FactoryError(f"could not read worker_keys: {said}")
+    # Only a line of names, because anything else there could quote what the program read.
+    for line in done.stderr.splitlines():
+        if re.fullmatch(rf"{read_keys.UNUSED}[A-Z0-9_, ]+", line):
+            print(line, flush=True)
     keys = json.loads(done.stdout)
     for name, key in keys.items():
         if not re.fullmatch(r"[!-~]+", key):  # what a header can hold, and a log can mask

@@ -14,17 +14,26 @@ import json
 import os
 import sys
 
+UNUSED = "1Password has keys that worker_keys does not name: "
+
 
 async def read(client, names: set[str]) -> dict[str, str]:
-    """Read the Environment, unless the account can reach anything else or a name differs."""
+    """Read these keys, unless the account can reach anything else or one of them is not there.
+
+    Another key in the Environment only gets a line in the log, so that the owner can add one before
+    the settings name it. Its value never leaves this program.
+    """
     environments = await client.environments.list()
     if len(environments) != 1 or await client.vaults.list():
         sys.exit("the service account has to reach exactly one Environment and no vault")
     found = await client.environments.list_secrets(environments[0].id, reveal=True)
-    if len(found) != len(names) or {key.name for key in found} != names:
-        there = ", ".join(sorted(key.name for key in found)) or "nothing"
-        sys.exit(f"worker_keys and the Environment differ, which has {there}")
-    return {key.name: key.value for key in found}
+    there = sorted(key.name for key in found)
+    if len(set(there)) != len(there) or not names <= set(there):
+        has = ", ".join(there) or "nothing"
+        sys.exit(f"worker_keys and the Environment differ, which has {has}")
+    if more := [name for name in there if name not in names]:
+        print(f"{UNUSED}{', '.join(more)}", file=sys.stderr)
+    return {key.name: key.value for key in found if key.name in names}
 
 
 async def main() -> None:
