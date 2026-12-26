@@ -110,6 +110,13 @@ branches of the factory.
 
 The pull request then asks for the owner's review and says why, and the owner merges or closes it.
 
+To talk it over first, "Continue with Claude" in that comment
+[opens Claude Code](https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions) with a message
+about the pull request. Nothing starts until the owner sends it. The session runs on the owner's
+Claude plan and acts on GitHub as the owner, so the rules for the bots do not hold it back. The
+message tells it to change nothing until asked. Pick an environment without keys for it, because the
+change can contain text by strangers.
+
 So an upgrade that needs only new package versions can merge by itself, and one that needs anything
 else waits.
 

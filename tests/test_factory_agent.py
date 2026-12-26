@@ -8,7 +8,7 @@ import threading
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
@@ -781,6 +781,22 @@ def test_the_comment_is_about_the_last_commit(cloud, hub):
     assert factory_agent.main() == 0
     text = asked_owner(hub)
     assert "What changes in the lockfiles was not checked." in text and "webby" not in text
+
+
+def test_the_owner_can_continue_with_claude(cloud, hub):
+    """The session has the owner's rights, so its message must hold nothing that an agent wrote."""
+    cloud.turns["worker"] = [hub.works(UPGRADE, stop="budget_reached")]
+    assert factory_agent.main() == 0
+    link = re.search(r"\[Continue with Claude\]\((\S+)\)", asked_owner(hub))[1]
+    url = urlsplit(link)
+    fields = parse_qs(url.query, strict_parsing=True)
+    assert (url.netloc, url.path) == ("claude.ai", "/code")
+    assert fields.keys() == {"prompt", "repositories"}
+    assert fields["repositories"] == [os.environ["GITHUB_REPOSITORY"]]
+    (prompt,) = fields["prompt"]
+    assert hub.pulls[0]["html_url"] in prompt
+    assert "Do not push, comment, approve or merge until I ask you to." in prompt
+    assert "budget_reached" not in prompt and hub.pulls[0]["title"] not in prompt
 
 
 def test_a_change_without_packages_says_so(cloud, hub, agree):
