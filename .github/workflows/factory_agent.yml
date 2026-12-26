@@ -90,6 +90,8 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
         run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/factory_agent.py'
       # Nobody watches these runs, so a failure opens an issue.

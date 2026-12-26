@@ -24,13 +24,14 @@ import sys
 import textwrap
 
 import claude
+import codex
 import github
-from agents import DONE, Bot
+from agents import DONE, Bot, Platform
 from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
 
 # What can run an agent. The settings name one of these for the worker and one for the reviewer.
-PLATFORMS = {"claude": claude.Agent}
+PLATFORMS = {"claude": claude.Agent, "codex": codex.Agent}
 
 # Limits for one task. The Console workspace also has a monthly one.
 MAX_DOLLARS = 5
@@ -42,14 +43,19 @@ MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner li
 NOTHING = "Nothing to do:"
 
 
-def platform(kind: str):
-    """What runs the worker or the reviewer in this repository."""
+def platform(kind: str) -> type[Platform]:
+    """What runs the worker or the reviewer here. A mistake shows before anything costs money."""
     name = getattr(SETTINGS.agents, kind)
     if name not in PLATFORMS:
         raise FactoryError(
             f"the settings let {name!r} run the {kind}, which is none of {[*PLATFORMS]}"
         )
-    return PLATFORMS[name]
+    chosen = PLATFORMS[name]
+    if kind not in chosen.ROLES:
+        raise FactoryError(f"{name!r} cannot run the {kind} yet, only the {chosen.ROLES[0]}")
+    if missing := [variable for variable in chosen.NEEDS if not os.environ.get(variable)]:
+        raise FactoryError(f"{name!r} needs these repository variables: {', '.join(missing)}")
+    return chosen
 
 
 def read(path: str):

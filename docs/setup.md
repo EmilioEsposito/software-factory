@@ -41,7 +41,7 @@ The file needs every name in this table. A missing or an unknown one stops the r
 | `updates.python` | Each folder with a `pyproject.toml` and a `uv.lock` |
 | `updates.tested_apps` | The pnpm apps that the tests build and test. An npm package is only routine if one of them uses it |
 | `holds` | Packages that stay on their version until a date, with the reason: `vite = { until = 2027-02-01, reason = "breaks the build" }` |
-| `agents.worker`, `agents.reviewer` | The platform that each agent runs on. `claude` is the only one so far |
+| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex) |
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
 | `errors.project` | The project in Logfire, with its organization |
@@ -148,6 +148,24 @@ OIDC sign-in.
 
 3. Save the four IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
    `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_FEDERATION_RULE_ID`.
+
+### A reviewer on Codex
+
+The reviewer can run on Codex instead, in OpenAI's
+[Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview), which is in beta.
+OpenAI then gets a copy of the repository for each review. This also needs no API key.
+
+1. On the OpenAI platform, create a project for this repository. Under its limits, set a monthly one
+   and turn on "Enforce a hard limit". Without that, OpenAI only sends a message.
+2. Add a workload identity provider with the issuer `https://token.actions.githubusercontent.com` and
+   the audience `https://api.openai.com/v1`, as
+   [OpenAI describes](https://developers.openai.com/api/docs/guides/workload-identity-federation/github-actions).
+3. Map it to a service account of that project. The mapping should need these claims: the same `sub`
+   as in the rule for Anthropic, `ref` with `refs/heads/main`, and `event_name` with
+   `workflow_dispatch`. The account has to run agents, use models, and write vaults and files.
+4. Save the two IDs as the repository variables `OPENAI_IDENTITY_PROVIDER_ID` and
+   `OPENAI_SERVICE_ACCOUNT_ID`. They are not secrets.
+5. Write `reviewer = "codex"` in `settings.toml`. To go back, write `claude` again.
 
 ## 5. Let it read the errors
 
