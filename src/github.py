@@ -177,14 +177,8 @@ def is_upgrade(title: str) -> bool:
     return title.startswith("Upgrade `")
 
 
-def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
-    """Start the agent on the first task that it has not had this month, if it is free.
-
-    It is free when it is not running and has fewer than MAX_PULLS pull requests open. An upgrade
-    also waits for the one before it, because both would change the same lockfiles.
-    """
-    if os.environ.get("AGENT_IS_ON") != "true" or not tasks:
-        return None
+def agents_now(repo: str) -> tuple[set[str], bool, list[str]]:
+    """The tasks that the agents had this month, if one is at work, and their open pull requests."""
     # A stranger can give a branch in a fork any name, and a run that a pull request starts any
     # title. So only our own branches count, and only runs that somebody started on purpose.
     since = (datetime.now(UTC) - timedelta(days=30)).date()
@@ -198,23 +192,33 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
         if pull["headRefName"].startswith("factory-agent/") and not pull["isCrossRepository"]
     ]
     had = {entry["displayTitle"] for entry in runs if entry["conclusion"] not in NEVER_RAN}
-    upgrading = any(is_upgrade(title) for title in pulls)
-    waiting = [
-        (title, task)
-        for title, task in tasks
-        if title not in had and not (upgrading and is_upgrade(title))
-    ]
-    if not waiting or any(entry["status"] != "completed" for entry in runs):
+    return had, any(entry["status"] != "completed" for entry in runs), pulls
+
+
+def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
+    """Start the agent on the first upgrade that it has not had this month, if it is free.
+
+    It is free when it is not running and has fewer than MAX_PULLS pull requests open. An upgrade
+    also waits for the one before it, because both would change the same lockfiles.
+    """
+    if os.environ.get("AGENT_IS_ON") != "true" or not tasks:
         return None
-    if len(pulls) >= MAX_PULLS:
-        # An alert stays open on GitHub, but nothing else keeps an error in front of the owner.
-        why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
-        if errors := [f"{title} {why}" for title, _ in waiting if not is_upgrade(title)]:
-            ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *errors)
-        return None
+    had, busy, pulls = agents_now(repo)
+    waiting = [(title, task) for title, task in tasks if title not in had]
+    if not waiting or busy or len(pulls) >= MAX_PULLS or any(is_upgrade(p) for p in pulls):
+        return None  # The alert stays open on GitHub, so the owner needs no word about it.
     title, task = waiting[0]
     start_agent(repo, title, task)
     return title
+
+
+def has_room(repo: str, errors: list[str]) -> bool:
+    """Whether the agents can take these errors now. If too much waits for the owner, say so."""
+    _, busy, pulls = agents_now(repo)
+    if not busy and len(pulls) >= MAX_PULLS:
+        why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
+        ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *(f"{name} {why}" for name in errors))
+    return not busy and len(pulls) < MAX_PULLS
 
 
 def start_agent(repo: str, title: str, task: str) -> None:

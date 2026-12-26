@@ -101,6 +101,19 @@ The same holds for [keys that the worker's tests need](setup.md#keys-for-the-wor
 repository has any. The program reads them from 1Password, in a process of its own, and the container
 gets a stand-in.
 
+## Copies of the worker
+
+The worker can start copies of itself, for example to look into several errors side by side, and decides
+on its own when that helps. The reviewer cannot.
+
+- A copy has the worker's instructions, tools, container and network, and nothing more. The worker cannot
+  make up another kind of agent, or start a workflow with many of them.
+- All copies share the limit of the task. Anthropic counts them into the cost of the session, which is
+  what the log shows.
+- They also share the files, so the worker is told to let them only read and report.
+
+`COPIES` in [claude.py](../src/claude.py) has the setting.
+
 ## What waits for the owner
 
 | What | Where to change it |
@@ -155,8 +168,9 @@ task that a person starts, the worker reads its open pull requests and decides:
 | Has the same cause as one, or needs a change in the same function | Adds its change to that pull request |
 | Has nothing to do with them, even if it is about the same feature | Opens a new one |
 
-A pull request can only be merged or undone as a whole, so the worker combines only what belongs
-together. After an addition, the title and the text name both tasks. GitHub cancels the earlier
+A pull request can only be merged as a whole, so the worker adds to an open one only what belongs
+together. The one exception is a session with [errors from production](logfire_investigate.md#what-it-decides):
+it can put up to three small, unrelated fixes into one new pull request, each in its own commit. After an addition, the title and the text name both tasks. GitHub cancels the earlier
 approval. The tests and the checks go over all of it again, and a new reviewer over what is new.
 Until then it is a draft, which nobody can merge. Then the owner decides, because it already waited for them.
 

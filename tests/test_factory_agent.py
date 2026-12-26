@@ -40,6 +40,7 @@ import github
 import lockfiles
 import read_keys
 import scorecard
+import triage
 from settings import FOLDER, SETTINGS, FactoryError, Hold
 
 TITLE, TASK = "Upgrade `webby` to 2.0.0", "Move it, and change the code."
@@ -1788,3 +1789,123 @@ def test_a_link_and_a_submodule_are_refused(hub):
         checks.check_change(hub.start, hub.push_sandbox())
     for part in ("notes is a link", "vendor is a link", ".gitmodules steers"):
         assert part in str(refused.value)
+
+
+# --- Errors from production ---------------------------------------------------
+
+
+ERRORS = f"{triage.TASK} (Dec 26, 22:30 UTC)"
+
+
+@pytest.fixture
+def errors(monkeypatch, hub):
+    """A task with three errors, and the issue that has them."""
+    names = ("`a`", "`b`", "`c`")
+
+    class Record(triage.Record):
+        def __init__(self, repo):
+            self.repo, self.number, self.link, self.saved = repo, 3, "https://issue/3", []
+            self.entries = {
+                name: {"task": ERRORS, "number": n, "given": 1, "fixes": 0}
+                for n, name in enumerate(names, 1)
+            }
+
+        def save(self):
+            self.saved.append({n: dict(entry) for n, entry in self.entries.items()})
+
+    records, asked = [], []
+    monkeypatch.setattr(triage, "Record", lambda repo: records.append(Record(repo)) or records[-1])
+    monkeypatch.setattr(github, "ask_for_help", lambda *given: asked.append(given))
+    monkeypatch.setenv("TITLE", ERRORS)
+    return records, asked
+
+
+def decides(*verdicts: str) -> str:
+    listed = [
+        {"error": number, "verdict": verdict, "reason": f"Why {verdict}."}
+        for number, verdict in enumerate(verdicts, 1)
+    ]
+    # The stand-in for Anthropic fills in `{kind}`.
+    return "I looked.\nTriage: " + json.dumps(listed).replace("{", "{{").replace("}", "}}")
+
+
+def test_a_fix_can_be_taken_out_of_a_group(cloud, hub, errors):
+    """The tests refuse the first try. The others go on, and the next session gets that error."""
+    (records, asked), hub.tests = errors, ["failure", "success"]
+    cloud.says = [decides("fixed", "fixed", "ignore")]
+
+    def again(text):
+        cloud.says = [decides("fixed", "next", "ignore")]
+        return hub.works({"app.py": "import webby\n\n"})(text)
+
+    cloud.turns["worker"] = [hub.works({"app.py": "import webby  # a and b\n"}), again]
+    cloud.turns["reviewer"] = [hub.submits("COMMENT")]
+    assert factory_agent.main() == 0
+    assert "a title that names what it fixes" in cloud.messages(1)[0]
+    (record,) = records
+    first, last = ([entry["verdict"] for entry in saved.values()] for saved in record.saved)
+    assert (first, last) == (["fixed", "fixed", "ignore"], ["fixed", "next", "ignore"])
+    a, b, c = record.entries.values()
+    assert (a["pull"], a["fixes"], a["sha"], a["run"]) == (9, 1, hub.start, "42")
+    assert (b["pull"], b["fixes"], c["pull"]) == (None, 0, None) and asked == []
+
+
+def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys):
+    records, asked = errors
+    cloud.turns["worker"], cloud.says = [lambda text: None], [decides("wait", "owner")]
+    assert factory_agent.main() == 0
+    assert (
+        "\nNothing to do: no error needs a change now. https://issue/3\n" in capsys.readouterr().out
+    )
+    assert records[0].entries["`a`"]["verdict"] == "wait"
+    assert "verdict" not in records[0].entries["`c`"], "the next session gets it"
+    assert asked == [("owner/repo", "42", "`b`: Why owner.")]
+
+
+@pytest.mark.parametrize("stop", ["end_turn", "budget_reached"])
+def test_a_session_that_stops_early_is_reported(cloud, hub, errors, stop):
+    cloud.turns["worker"] = [lambda text: stop]
+    cloud.says = ["I ran out."] if stop == "end_turn" else [decides("wait")]
+    assert factory_agent.main() == 1
+    assert why_it_failed().startswith("no pull request (")
+    # What it did decide still counts.
+    assert len(errors[0][0].saved) == (stop == "budget_reached")
+
+
+def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, errors):
+    hub.push({"app.py": "import webby  # old\n"}, OLD_BRANCH)
+    hub.open(OLD_BRANCH, OLD_PULL, "Fix `z`", "Old text.")
+    cloud.turns["worker"] = [hub.works({"app.py": "import webby  # more\n"}, branch=OLD_BRANCH)]
+    cloud.turns["reviewer"] = [hub.submits("APPROVED")]
+    cloud.says = [decides("fixed", "wait", "fixed")]
+    assert factory_agent.main() == 0
+    (pull,) = hub.pulls
+    assert pull["title"] == "Fix `z`; Fix `a`; `c`"
+    assert pull["body"] == "Old text.\n\n# Fix `a`; `c`\n\nI looked."
+    assert errors[0][0].entries["`a`"]["pull"] == 8
+
+
+def test_only_the_worker_can_start_copies_of_itself(cloud, hub, agree):
+    assert factory_agent.main() == 0
+    copies = {agent["name"]: agent["multiagent"] for agent in cloud.saved["agents"]}
+    assert copies["software-factory-reviewer"] is None
+    given = copies["software-factory"]
+    # An agent that it makes up itself, or a workflow, could have other rules or be very many.
+    assert given["subagents"]["inline_agents"] == given["workflows"] == {"type": "disabled"}
+    assert given["subagents"]["predefined_agents"] == [{"type": "self"}]
+
+
+def test_a_copy_that_reports_wakes_the_worker_again(cloud, hub, monkeypatch):
+    """The session can look idle before that, but it is running."""
+    worker = claude.Agent.__new__(claude.Agent)
+    kinds = ["status_idle", "status_running", "status_running", "status_idle"]
+    known = [
+        SimpleNamespace(
+            id=str(n), type=f"session.{kind}", stop_reason=SimpleNamespace(type="end_turn")
+        )
+        for n, kind in enumerate(kinds)
+    ]
+    events = SimpleNamespace(list=lambda *args, **options: [known.pop(0)])
+    worker.client = SimpleNamespace(beta=SimpleNamespace(sessions=SimpleNamespace(events=events)))
+    worker.id, worker.last_stop = "session_1", "0"
+    assert worker.wait() == factory_agent.DONE and known == []

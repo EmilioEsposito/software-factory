@@ -432,34 +432,23 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
 
 
 @pytest.mark.parametrize(
-    ("runs", "pulls", "started", "listed"),
+    ("status", "pulls", "room", "asks"),
     [
-        ([], [agent_pull()], "Fix `a`", None),  # an upgrade does not hold up an error
-        ([], [FIX] * 4, "Fix `a`", None),
-        ([], [FIX] * 5, None, ["Fix `a`", "Fix `b`"]),
-        (["Fix `a`"], [FIX] * 4 + [agent_pull()], None, ["Fix `b`"]),
-        (["Fix `a`", "Fix `b`"], [FIX] * 5, None, None),
+        ("completed", [agent_pull()] + [FIX] * 3, True, False),  # an upgrade holds up no error
+        ("completed", [FIX] * 5, False, True),
+        ("in_progress", [FIX] * 5, False, False),
     ],
 )
-def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, runs, pulls, started, listed):
+def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, status, pulls, room, asks):
     """An alert stays open on GitHub, but an error is only looked for in the last week."""
-    calls, asked = [], []
-
-    def run(*command):
-        calls.append(command)
-        done = [agent_run("") | {"displayTitle": title} for title in runs]
-        return json.dumps({"run": done, "pr": pulls}.get(command[1]))
-
-    monkeypatch.setattr(github, "run", run)
+    asked = []
+    answers = {"run": [agent_run("", status)], "pr": pulls}
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps(answers[command[1]]))
     monkeypatch.setattr(github, "ask_for_help", lambda *a: asked.append(a))
-    monkeypatch.setenv("AGENT_IS_ON", "true")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
-    tasks = [("Fix `a`", "Task a"), ("Upgrade `a` to 2", "Task u"), ("Fix `b`", "Task b")]
-    assert github.ask_agent("owner/repo", tasks) == started
-    assert len([call for call in calls if call[1] == "workflow"]) == bool(started)
+    assert github.has_room("owner/repo", ["Fix `a`", "Fix `b`"]) == room
     why = "waits until one of the agents' 5 open pull requests is merged or closed"
-    lines = [f"{title} {why}" for title in listed or []]
-    assert asked == ([("owner/repo", "42", *lines)] if lines else [])
+    assert asked == ([("owner/repo", "42", f"Fix `a` {why}", f"Fix `b` {why}")] if asks else [])
 
 
 @pytest.mark.parametrize(
