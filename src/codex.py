@@ -20,7 +20,7 @@ import github
 from agents import DONE, Bot, identity, instructions
 from settings import SETTINGS, FactoryError
 
-MODEL, EFFORT = "gpt-6.2-sol", "medium"
+MODEL, EFFORT = "gpt-6.3-astra", "medium"
 MAX_MINUTES = 50  # because its GitHub token lasts an hour
 GITHUB_TOOLS = "https://api.githubcopilot.com/mcp/"
 BUNDLE = "/workspace/repository.bundle"  # where the container finds the repository
