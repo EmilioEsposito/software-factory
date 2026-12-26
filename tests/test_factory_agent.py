@@ -139,6 +139,10 @@ class Cloud:
             parts = [{"type": "text", "text": text.format(**session)} for text in said[page:][:1]]
             found = [{"id": "1", "type": "agent.message", "content": parts}] if parts else []
             return {"data": found, "next_page": str(page + 1) if said[page + 1 :] else None}
+        if "session.error" in str(query):
+            error = {"type": "billing_error", "message": "Private.", "retry_status": {"type": "x"}}
+            found = [{"id": "1", "type": "session.error", "error": error}]
+            return {"data": found, "next_page": None}
         # The first look after a message still finds the session as it was before.
         found = session["events"][-1:]
         session["events"] += [session.pop("next")] if "next" in session else []
@@ -895,7 +899,9 @@ def test_a_mistake_in_our_code_is_reported_with_its_place(cloud, hub, agree, mon
 def test_a_worker_without_a_change_is_reported(cloud, hub, stop):
     cloud.turns["worker"] = [lambda text: stop]
     assert factory_agent.main() == 1
-    assert why_it_failed() == f"no pull request ({stop}): The worker says why."
+    # A spending limit that is used up looks like any other failure without the kind of the error.
+    kind = " (billing_error)" if stop in ("retries_exhausted", "terminated") else ""
+    assert why_it_failed() == f"no pull request ({stop}{kind}): The worker says why."
     assert hub.calls == []
 
 

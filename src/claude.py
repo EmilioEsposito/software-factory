@@ -259,9 +259,11 @@ class Agent:
                 continue
             self.last_stop = last.id
             if last.type == "session.status_terminated":
-                return "terminated"
+                return f"terminated{self.trouble()}"
             if last.stop_reason.type == "end_turn":
                 return DONE
+            if last.stop_reason.type == "retries_exhausted":
+                return f"retries_exhausted{self.trouble()}"
             if last.stop_reason.type != "requires_action":
                 return last.stop_reason.type
             # The agent asks before a call that Anthropic could not judge. Nobody can say yes here.
@@ -273,6 +275,12 @@ class Agent:
             events.send(self.id, events=answers)
         events.send(self.id, events=[{"type": "user.interrupt"}])
         return "time ran out"
+
+    def trouble(self) -> str:
+        """The kind of Anthropic's last error. A `billing_error` means that a spending limit is used up."""
+        events = self.client.beta.sessions.events
+        last = events.list(self.id, types=["session.error"], order="desc", limit=1)
+        return "".join(f" ({event.error.type})" for event in last.data)
 
     def cents(self) -> int:
         cost = self.client.beta.sessions.retrieve(self.id).usage.list_cost
