@@ -14,12 +14,14 @@ on:
         description: What to do, and how to know that it is done
         type: string
         required: true
-    # Only for Apps that sign in with a key. They come from the caller's environment `factory`,
-    # but only if the caller also names them.
+    # They come from the caller's environment `factory`, but only if the caller also names them. The
+    # first two are for Apps that sign in with a key, and the last one is for `worker_keys`.
     secrets:
       FACTORY_APP_PRIVATE_KEY:
         required: false
       REVIEWER_APP_PRIVATE_KEY:
+        required: false
+      OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
 permissions: {}
@@ -86,6 +88,7 @@ jobs:
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           REVIEWER_APP_CLIENT_ID: ${{ vars.REVIEWER_APP_CLIENT_ID }}
           REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}

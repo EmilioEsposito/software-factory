@@ -44,6 +44,7 @@ The file needs every name in this table. A missing or an unknown one stops the r
 | `agents.worker`, `agents.reviewer` | The platform that each agent runs on. `claude` is the only one so far |
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
+| `agents.worker_keys` | The keys that the worker's tests may use, each with the hosts that may get it: `{ CLERK_SECRET_KEY = ["api.clerk.com"] }`. With `{}` it has none. See [below](#keys-for-the-workers-tests) |
 | `errors.project` | The project in Logfire, with its organization |
 | `errors.services` | The services whose errors count |
 | `errors.folders` | The folders with your own code |
@@ -148,6 +149,38 @@ OIDC sign-in.
 
 3. Save the four IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
    `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_FEDERATION_RULE_ID`.
+
+### Keys for the worker's tests
+
+Leave `worker_keys` empty if the tests can do without a real service. A key helps when they cannot,
+for example to sign in to a page. The worker's container never gets the key itself, only a stand-in.
+Anthropic puts the real one into a header on the way to the hosts that you name. The reviewer gets
+neither.
+
+A tricked worker cannot read the key, but it can use it: everything that the key allows, it can do,
+and it sees the answers. So give it a key that opens nothing of value:
+
+1. Create a separate account or test instance at the service, only for the factory. Nothing that
+   people use may trust it, not even your development site.
+2. In 1Password, create an Environment with exactly the names in `worker_keys`, and a service account
+   that can read this one Environment and no vault. The program refuses an account that can read
+   more, or an Environment with other names.
+3. Save the service account's token in the GitHub environment `factory`:
+
+   ```bash
+   gh secret set OP_SERVICE_ACCOUNT_TOKEN --env factory
+   ```
+
+4. Name that secret in `factory_agent.yml`, as [the example](../example/.github/workflows/factory_agent.yml)
+   does, and the keys in `settings.toml`.
+5. Say in `worker.md` which tests use them. A value that is not secret, such as a publishable key,
+   can stand there too.
+
+A stand-in works only for a client that sends the key as it is, in a header. It fails where code
+checks the format of the key, signs with it, or sends it in the body of a request.
+
+The program deletes Anthropic's copy when the task ends. If you cancel the run, delete its vault in
+the Claude Console yourself.
 
 ## 5. Let it read the errors
 

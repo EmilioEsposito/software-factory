@@ -58,6 +58,7 @@ it.
 | [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
 | [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
 | [agents.py](src/agents.py), [claude.py](src/claude.py) | What an agent is on any platform, and on Claude Managed Agents |
+| [read_keys.py](src/read_keys.py) | Reads the keys for the worker's tests from 1Password |
 | [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
 
 ## Working on it

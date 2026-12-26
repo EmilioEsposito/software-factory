@@ -30,6 +30,9 @@ code cannot show, for people and for coding agents.
 - The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
 - Only the job for the agents installs packages. `dependency_factory.py`, `logfire_investigate.py`
   and `factory_agent.py --failed` have to work with the standard library alone.
+- `src/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
+  1Password stay out of the program that can act as the bots. Update it with
+  `uv lock --script src/read_keys.py --upgrade`.
 - `src/claude.py` is the only file that knows the platform behind an agent. A second platform gets a
   file of its own, with the same class, and one line in `PLATFORMS` in `src/factory_agent.py`.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped

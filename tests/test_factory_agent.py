@@ -1,5 +1,6 @@
 """Offline checks for the workflow that takes a task to a merge with two AI agents."""
 
+import asyncio
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import threading
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import jwt
@@ -35,6 +37,7 @@ import dependency_factory
 import factory_agent
 import github
 import lockfiles
+import read_keys
 from settings import FOLDER, SETTINGS, FactoryError, Hold
 
 TITLE, TASK = "Upgrade `webby` to 2.0.0", "Move it, and change the code."
@@ -337,7 +340,7 @@ class GitHub:
 
     def run(self, *command, cwd=None, env=None) -> str:
         """What the programs call instead of `github.run`."""
-        assert not [name for name in os.environ if name.endswith("_PRIVATE_KEY")]
+        assert not [name for name in os.environ if name.endswith(("_PRIVATE_KEY", "ACCOUNT_TOKEN"))]
         if command[0] != "gh":
             return self.real_run(*command, cwd=cwd or self.checkout, env=env)
         words = command[1:]
@@ -1118,11 +1121,11 @@ def test_the_agents_and_their_environment_follow_the_files(cloud, hub, agree):
     for name, kind in (("", "worker"), ("-reviewer", "reviewer")):
         text = agents.instructions(kind, "owner/repo")
         assert saved[f"software-factory{name}"]["system"] == text
-    assert cloud.saved["environments"][1]["config"] == claude.ENVIRONMENT["config"]
+    assert cloud.saved["environments"][1]["config"] == claude.environment("reviewer")["config"]
 
 
 def test_the_agents_can_do_little():
-    network = claude.ENVIRONMENT["config"]["networking"]
+    network = claude.environment("worker")["config"]["networking"]
     assert network.keys() == {"type", "allow_mcp_servers", "allowed_hosts"}
     assert network["type"] == "limited"
     assert not any("*" in host or "github" in host for host in network["allowed_hosts"])
@@ -1142,6 +1145,163 @@ def test_the_agents_can_do_little():
         always = dict.fromkeys(("glob", "grep"), "always_allow")
         checked = dict.fromkeys(("write", "edit", "bash"), "auto")
         assert policies == [{**always, **checked}, dict.fromkeys(names, "auto")]
+
+
+# --- The keys for tests ------------------------------------------------------
+
+CLERK = {"CLERK_SECRET_KEY": ["api.clerk.com"]}
+
+
+@pytest.fixture
+def one_password(monkeypatch):
+    """Stands in for the program that reads 1Password, and keeps how it was started."""
+    monkeypatch.setattr(SETTINGS.agents, "worker_keys", CLERK)
+    monkeypatch.setenv("OP_SERVICE_ACCOUNT_TOKEN", "ops_token")
+    result = SimpleNamespace(returncode=0, stdout='{"CLERK_SECRET_KEY": "sk_test_1"}', stderr="")
+    started, real = [], agents.subprocess.run
+
+    def run(command, **options):
+        if command[0] != "uv":
+            return real(command, **options)
+        started.append((command, options["env"]))
+        return result
+
+    monkeypatch.setattr(agents.subprocess, "run", run)
+    result.started = started
+    return result
+
+
+def test_only_the_worker_can_use_a_key_and_nobody_sees_it(cloud, hub, agree, one_password, capsys):
+    assert factory_agent.main() == 0
+    first, second = (cloud.sent(f"/v1/vaults/vault_{n}/credentials") for n in (1, 2))
+    assert [entry["auth"]["type"] for entry in second] == ["static_bearer"]
+    assert first[1]["auth"] == {
+        "type": "environment_variable",
+        "secret_name": "CLERK_SECRET_KEY",
+        "secret_value": "sk_test_1",
+        "networking": {"type": "limited", "allowed_hosts": ["api.clerk.com"]},
+        "injection_location": {"header": True, "body": False},
+    }
+    # Nothing else that we send has it, and the log hides it.
+    others = [body for method, path, body in cloud.requests if not path.endswith("/credentials")]
+    assert "sk_test_1" not in json.dumps(others)
+    printed = capsys.readouterr().out
+    assert printed.count("sk_test_1") == 1 and "::add-mask::sk_test_1\n" in printed
+    deleted = {path for method, path, _ in cloud.requests if method == "DELETE"}
+    assert deleted == {"/v1/vaults/vault_1", "/v1/vaults/vault_2"}
+
+
+def test_only_the_worker_reaches_the_host_of_a_key(cloud, hub, agree, one_password):
+    assert factory_agent.main() == 0
+    saved = {item["name"]: item for item in cloud.saved["environments"]}
+    hosts = {n: item["config"]["networking"]["allowed_hosts"] for n, item in saved.items()}
+    assert hosts["software-factory-worker"] == [*hosts["software-factory"], "api.clerk.com"]
+    assert "api.clerk.com" not in hosts["software-factory"]
+    used = [session["environment_id"] for session in cloud.sent("/v1/sessions")]
+    assert used == [saved[f"software-factory{name}"]["id"] for name in ("-worker", "")]
+    worker, reviewer = (agents.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
+    assert "`CLERK_SECRET_KEY`" in worker and "nodejs.org and api.clerk.com" in worker
+    assert "CLERK" not in reviewer and "api.clerk.com" not in reviewer
+
+
+def test_the_program_that_reads_1password_gets_nothing_else(cloud, hub, agree, one_password):
+    assert factory_agent.main() == 0
+    ((command, env),) = one_password.started
+    assert command[-2:] == [str(Path(agents.__file__).with_name("read_keys.py")), *CLERK]
+    assert "--locked" in command and "ops_token" not in command
+    assert env.pop("OP_SERVICE_ACCOUNT_TOKEN") == "ops_token"
+    assert env.keys() <= {"PATH", "HOME", "SSL_CERT_FILE"}
+
+
+def test_without_keys_nothing_asks_1password(cloud, hub, agree, one_password, monkeypatch):
+    monkeypatch.setattr(SETTINGS.agents, "worker_keys", {})
+    assert factory_agent.main() == 0
+    assert one_password.started == []
+    assert [item["name"] for item in cloud.saved["environments"]] == ["software-factory"]
+    assert "stand-in" not in agents.instructions("worker", "owner/repo")
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"token": ""}, "worker_keys needs the secret OP_SERVICE_ACCOUNT_TOKEN"),
+        ({"keys": {"PATH=x": ["a.com"]}}, "worker_keys has 'PATH=x', which is no name for a "),
+        ({"keys": {"KEY": []}}, "worker_keys needs the exact hosts for KEY"),
+        ({"keys": {"KEY": ["*.clerk.com"]}}, "worker_keys needs the exact hosts for KEY"),
+        ({"keys": {"KEY": ["https://a.com/v1"]}}, "worker_keys needs the exact hosts for KEY"),
+        (
+            {"returncode": 1, "stderr": "warning\nno vault\n"},
+            "could not read worker_keys: no vault",
+        ),
+        ({"stdout": '{"KEY": "two\\nlines"}'}, "the key KEY is empty, or has a space or more "),
+        ({"stdout": '{"KEY": ""}'}, "the key KEY is empty, or has a space or more "),
+    ],
+)
+def test_a_problem_with_the_keys_stops_the_task(
+    cloud, hub, one_password, monkeypatch, change, says
+):
+    monkeypatch.setenv("OP_SERVICE_ACCOUNT_TOKEN", change.pop("token", "ops_token"))
+    monkeypatch.setattr(SETTINGS.agents, "worker_keys", change.pop("keys", CLERK))
+    vars(one_password).update(change)
+    assert factory_agent.main() == 1
+    assert why_it_failed().startswith(says)
+    assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
+
+
+def test_a_platform_that_cannot_hide_the_keys_gets_no_worker(cloud, hub, one_password, monkeypatch):
+    monkeypatch.setitem(factory_agent.PLATFORMS, "open", type("Agent", (), {}))
+    monkeypatch.setattr(SETTINGS.agents, "worker", "open")
+    assert factory_agent.main() == 1
+    assert why_it_failed() == "'open' cannot hide worker_keys from the container"
+    assert one_password.started == []
+
+
+def test_a_worker_that_cannot_start_leaves_no_key_behind(cloud, hub, one_password, monkeypatch):
+    def fail(self, *rest):
+        raise RuntimeError("no session")
+
+    monkeypatch.setattr(cloud, "session", fail.__get__(cloud))
+    assert factory_agent.main() == 1
+    assert ("DELETE", "/v1/vaults/vault_1", {}) in cloud.requests
+
+
+def grants(environments=("one",), vaults=(), keys=("KEY",)):
+    """A stand-in for the client of 1Password."""
+
+    async def listed(rows):
+        return rows
+
+    rows = [SimpleNamespace(id=name) for name in environments]
+    secrets = [SimpleNamespace(name=name, value="v") for name in keys]
+    return SimpleNamespace(
+        vaults=SimpleNamespace(list=lambda: listed(vaults)),
+        environments=SimpleNamespace(
+            list=lambda: listed(rows), list_secrets=lambda id, reveal: listed(secrets)
+        ),
+    )
+
+
+def test_1password_gives_exactly_the_keys_that_the_settings_name():
+    assert asyncio.run(read_keys.read(grants(), {"KEY"})) == {"KEY": "v"}
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ({"environments": ("one", "two")}, "exactly one Environment and no vault"),
+        ({"environments": ()}, "exactly one Environment and no vault"),
+        ({"vaults": ("Private",)}, "exactly one Environment and no vault"),
+        ({"keys": ("KEY", "MORE")}, "the Environment differ, which has KEY, MORE"),
+        ({"keys": ("KEY", "KEY")}, "the Environment differ, which has KEY, KEY"),
+        ({"keys": ()}, "the Environment differ, which has nothing"),
+    ],
+)
+def test_an_account_that_can_read_more_is_refused(given, says):
+    with pytest.raises(SystemExit, match=says):
+        asyncio.run(read_keys.read(grants(**given), {"KEY"}))
+
+
+# --- What an agent does when it is stuck -------------------------------------
 
 
 def test_a_call_that_needs_a_person_is_refused_once(cloud, hub):
