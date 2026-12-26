@@ -1,15 +1,15 @@
 # Software factory
 
-It fixes security alerts and production errors in my repositories. A script does the routine
-updates. For everything else, one AI agent writes the change and a second one reviews it. Two GitHub
-bots open, approve and merge the pull requests.
+It fixes security alerts and production errors in my repositories, and works on the GitHub issues that
+I give the label `factory`. A script does the routine updates. For everything else, one AI agent writes
+the change and a second one reviews it. Two GitHub bots open, approve and merge the pull requests.
 
 [This page](https://eesposito.com/systems/software-factory) explains the design with pictures.
 
 | Part | Starts | What it does | Who reviews the change |
 | --- | --- | --- | --- |
 | [Dependency factory](docs/dependency_factory.md) | Every day, on open Dependabot alerts | Raises the version, checks each package against npm or PyPI, and merges when the tests pass. No AI is involved | Nobody. Fixed rules and the tests decide |
-| [Factory agent](docs/factory_agent.md) | On a task, from the other two or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
+| [Factory agent](docs/factory_agent.md) | On a task, from one of the other three or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
 | [A task from an issue](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | Gives the agent that issue | The same |
 | [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent one error, as facts without its text | The same |
 
