@@ -33,6 +33,7 @@ Copy [example/.github](../example/.github) and change each file:
 ### Settings
 
 The file needs every name in this table. A missing or an unknown one stops the run.
+When that stops an agent, the issue "Software factory needs help" names the mistake.
 
 | Name | What it says |
 | --- | --- |

@@ -54,6 +54,7 @@ it.
 | --- | --- |
 | [dependency_factory.py](src/dependency_factory.py) | Picks the routine updates, makes them and merges them |
 | [factory_agent.py](src/factory_agent.py) | Takes one task from its first message to the merge |
+| [report_failure.py](src/report_failure.py) | Tells the owner when a task stopped, also because of a mistake in the settings |
 | [logfire_investigate.py](src/logfire_investigate.py) | Finds the next error for the agent |
 | [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
 | [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
