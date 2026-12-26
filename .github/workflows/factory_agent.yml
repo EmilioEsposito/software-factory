@@ -102,6 +102,6 @@ jobs:
       - if: ${{ failure() }}
         env:
           TITLE: ${{ inputs.title }}
-          REASON: ${{ steps.task.outputs.reason || 'the run stopped early' }}
+          REASON: ${{ steps.task.outputs.reason }}
           GH_TOKEN: ${{ github.token }}
-        run: python ../factory/src/factory_agent.py --failed
+        run: python ../factory/src/report_failure.py

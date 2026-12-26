@@ -996,15 +996,6 @@ def test_tests_that_never_end_go_to_the_owner(cloud, hub, agree, monkeypatch):
     assert "- the tests did not finish\n" in asked_owner(hub)
 
 
-def test_the_last_step_opens_the_issue(monkeypatch, hub):
-    asked = []
-    monkeypatch.setattr(github, "ask_for_help", lambda *a: asked.append(a))
-    monkeypatch.setattr(factory_agent.sys, "argv", ["factory_agent.py", "--failed"])
-    monkeypatch.setenv("REASON", "the run stopped early")
-    assert factory_agent.main() == 0
-    assert asked == [("owner/repo", "42", f"{TITLE}: the run stopped early")]
-
-
 # --- A pull request that is still open ---------------------------------------
 
 ERROR = "Fix `KeyError` in `load`"
