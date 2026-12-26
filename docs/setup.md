@@ -251,7 +251,7 @@ and whoever has it can use up the limits.
 
 ## 5. Let it read the errors
 
-Create a read token in Logfire, and a second GitHub environment named `logfire-routine` that only
+Create a read token in Logfire, and a second GitHub environment named `factory-logfire` that only
 the branch `main` can use. Save the token there as `LOGFIRE_GHA_TOKEN`. It can read all text in
 Logfire, so it stays away from the environment of the agents.
 

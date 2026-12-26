@@ -124,5 +124,5 @@ sends it to Logfire as `service_version`. Without it, no error counts as back.
   production", or delete the issue to start over.
 - **Turn it off:** `gh workflow disable logfire_investigate.yml`.
 - **Its key:** `LOGFIRE_GHA_TOKEN`, a Logfire read token, in the GitHub environment
-  `logfire-routine`, which only `main` can use. The key can read all text in Logfire, so the agents
+  `factory-logfire`, which only `main` can use. The key can read all text in Logfire, so the agents
   never get it.
