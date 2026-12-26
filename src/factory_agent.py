@@ -36,7 +36,7 @@ from settings import SETTINGS, FactoryError
 PLATFORMS = {"claude": claude.Agent, "claude-gha": claude_gha.Agent, "codex": codex.Agent}
 
 # Limits for one task. The Console workspace also has a monthly one.
-MAX_DOLLARS = 5
+MAX_DOLLARS = 8
 MAX_FIXES = 2  # how often a problem goes back to the worker before the owner gets it
 MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner lists
 

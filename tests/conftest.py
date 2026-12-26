@@ -3,8 +3,18 @@
 import os
 from pathlib import Path
 
+import pytest
+
 
 def pytest_collection():
     # Before any module is imported, because `settings` reads the file of the current folder. Not
     # earlier, because pytest-xdist starts its workers in that folder, too.
     os.chdir(Path(__file__).parents[1] / "example")
+
+
+@pytest.fixture(autouse=True)
+def a_task_costs_five_dollars(monkeypatch):
+    """Keep the real limit out of the tests, so that raising it changes none of them."""
+    import factory_agent  # not at the top, for the same reason as above
+
+    monkeypatch.setattr(factory_agent, "MAX_DOLLARS", 5)
