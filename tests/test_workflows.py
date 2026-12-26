@@ -178,7 +178,7 @@ def test_the_job_that_holds_the_keys():
 
 def test_the_errors_have_a_key_of_their_own():
     (job,) = SHARED["logfire_investigate"]["jobs"].values()
-    assert job["environment"] == "logfire-routine", "not the one with the keys of the bots"
+    assert job["environment"] == "factory-logfire", "not the one with the keys of the bots"
     # It starts the agents, and it lists the errors that have to wait for the owner.
     needs = {"actions": "write", "contents": "read", "issues": "write", "pull-requests": "read"}
     assert job["permissions"] == needs
