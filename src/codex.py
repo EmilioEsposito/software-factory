@@ -20,7 +20,6 @@ import github
 from agents import DONE, Bot, identity, instructions
 from settings import SETTINGS, FactoryError
 
-MODEL, EFFORT = "gpt-6.3-astra", "medium"
 MAX_MINUTES = 50  # because its GitHub token lasts an hour
 GITHUB_TOOLS = "https://api.githubcopilot.com/mcp/"
 BUNDLE = "/workspace/repository.bundle"  # where the container finds the repository
@@ -93,10 +92,13 @@ class Agent:
     """A reviewer, at work in its container."""
 
     ROLES = ("reviewer",)
+    MODELS = ("gpt-6.3-astra", "gpt-6.2-sol")
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
 
-    def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
-        self.kind, self.limit = kind, cents
+    def __init__(
+        self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
+    ):
+        self.kind, self.limit, self.model = kind, cents, model
         self.id = self.vault = self.file = None
         self.client = sign_in()
         try:
@@ -121,8 +123,8 @@ class Agent:
         agents.vaults.credentials.create(self.vault, name="github", auth=access)
         session = agents.sessions.create(
             agent={
-                "model": MODEL,
-                "reasoning": {"effort": EFFORT},
+                "model": self.model,
+                "reasoning": {"effort": "medium"},
                 "instructions": instructions(self.kind, bot.repo),
                 "tools": TOOLS,
                 "multi_agent": {"enabled": False},

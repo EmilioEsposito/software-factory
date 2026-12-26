@@ -37,7 +37,8 @@ The worker then says why, and the run ends without a pull request.
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
 it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
 
-The settings of a repository name a platform for each agent. That is `claude`, and the reviewer can
+The settings of a repository name a platform for each agent, and [a model](setup.md#models) if it is
+not the usual one. The platform is `claude`, and the reviewer can
 also run on `codex`. The rest of the code does not depend on it, so another one needs only a file
 like `claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
 

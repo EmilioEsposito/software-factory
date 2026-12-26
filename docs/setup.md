@@ -42,7 +42,7 @@ When that stops an agent, the issue "Software factory needs help" names the mist
 | `updates.python` | Each folder with a `pyproject.toml` and a `uv.lock` |
 | `updates.tested_apps` | The pnpm apps that the tests build and test. An npm package is only routine if one of them uses it |
 | `holds` | Packages that stay on their version until a date, with the reason: `vite = { until = 2027-02-01, reason = "breaks the build" }` |
-| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex) |
+| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex). Add a [model](#models) to choose another than the usual one |
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
 | `errors.project` | The project in Logfire, with its organization |
@@ -149,6 +149,18 @@ OIDC sign-in.
 
 3. Save the four IDs as repository variables. They are not secrets: `ANTHROPIC_ORGANIZATION_ID`,
    `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_FEDERATION_RULE_ID`.
+
+### Models
+
+Each agent has the first model of its platform, unless the settings name another one after a slash,
+such as `reviewer = "claude/claude-sonnet-5-6"`.
+
+| Platform | Models |
+| --- | --- |
+| `claude` | `claude-opus-5-6`, `claude-sonnet-5-6` |
+| `codex` | `gpt-6.3-astra`, `gpt-6.2-sol` |
+
+A cheaper reviewer can miss more. It is the only one who reads a change that merges without you.
 
 ### A reviewer on Codex
 

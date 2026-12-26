@@ -43,9 +43,12 @@ MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner li
 NOTHING = "Nothing to do:"
 
 
-def platform(kind: str) -> type[Platform]:
-    """What runs the worker or the reviewer here. A mistake shows before anything costs money."""
-    name = getattr(SETTINGS.agents, kind)
+def platform(kind: str) -> tuple[type[Platform], str]:
+    """What runs the worker or the reviewer here, and its model.
+
+    The setting is `platform` or `platform/model`. A mistake shows before anything costs money.
+    """
+    name, slash, model = getattr(SETTINGS.agents, kind).partition("/")
     if name not in PLATFORMS:
         raise FactoryError(
             f"the settings let {name!r} run the {kind}, which is none of {[*PLATFORMS]}"
@@ -53,9 +56,13 @@ def platform(kind: str) -> type[Platform]:
     chosen = PLATFORMS[name]
     if kind not in chosen.ROLES:
         raise FactoryError(f"{name!r} cannot run the {kind} yet, only the {chosen.ROLES[0]}")
+    if slash and model not in chosen.MODELS:
+        raise FactoryError(
+            f"the settings let {model!r} run the {kind}, but {name!r} has {[*chosen.MODELS]}"
+        )
     if missing := [variable for variable in chosen.NEEDS if not os.environ.get(variable)]:
         raise FactoryError(f"{name!r} needs these repository variables: {', '.join(missing)}")
-    return chosen
+    return chosen, model or chosen.MODELS[0]
 
 
 def read(path: str):
@@ -145,7 +152,8 @@ class Task:
 
     def start(self, kind: str, commit: str, title: str, text: str):
         cents = self.cents_for(None)
-        agent = self.platforms[kind](kind, self.bots[kind], commit, title, text, cents)
+        run, model = self.platforms[kind]
+        agent = run(kind, self.bots[kind], commit, title, text, cents, model)
         self.agents.append(agent)
         return agent
 

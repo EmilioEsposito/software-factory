@@ -1122,7 +1122,7 @@ def test_the_agents_can_do_little():
         "reviewer": {"pull_request_review_write", "add_comment_to_pending_review"},
     }
     for kind, names in on_github.items():
-        here, there = claude.definition(kind, "owner/repo")["tools"]
+        here, there = claude.definition(kind, "owner/repo", "a-model")["tools"]
         assert here["default_config"] == there["default_config"] == {"enabled": False}
         policies = [
             {tool["name"]: tool["permission_policy"]["type"] for tool in tools["configs"]}
@@ -1178,10 +1178,11 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
     """The program needs these methods from a platform, and nothing else."""
 
     class Another:
-        ROLES, NEEDS = ("reviewer",), ()
+        ROLES, MODELS, NEEDS = ("reviewer",), ("its-model",), ()
 
-        def __init__(self, kind, bot, commit, title, text, cents):
+        def __init__(self, kind, bot, commit, title, text, cents, model):
             assert (kind, bot.name, cents) == ("reviewer", REVIEWER, 400)
+            assert model == "its-model"
             assert title == f"Review: {TITLE}" and "pull request 9 in `owner/repo`" in text
             hub.submits("APPROVED")(text)
 
@@ -1209,6 +1210,31 @@ def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
         "the settings let 'cloude' run the reviewer, which is none of ['claude', 'codex']"
     )
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
+
+
+@pytest.mark.parametrize(
+    ("setting", "model"),
+    [("claude", "claude-opus-5-6"), ("claude/claude-sonnet-5-6", "claude-sonnet-5-6")],
+)
+def test_each_agent_can_have_a_model_of_its_own(cloud, hub, agree, monkeypatch, setting, model):
+    monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
+    assert factory_agent.main() == 0
+    models = {item["name"]: item["model"] for item in cloud.saved["agents"]}
+    assert models == {
+        "software-factory": {"id": "claude-opus-5-6", "effort": "medium"},
+        "software-factory-reviewer": {"id": model, "effort": "medium"},
+    }
+
+
+@pytest.mark.parametrize("model", ["claude-sonet-5-6", "gpt-6.2-sol", ""])
+def test_a_model_that_the_platform_lacks_is_reported(cloud, hub, monkeypatch, model):
+    monkeypatch.setattr(SETTINGS.agents, "worker", f"claude/{model}")
+    assert factory_agent.main() == 1
+    assert why_it_failed() == (
+        f"the settings let {model!r} run the worker, but 'claude' has "
+        "['claude-opus-5-6', 'claude-sonnet-5-6']"
+    )
+    assert cloud.sent("/v1/sessions") == []
 
 
 # --- The rules for a change --------------------------------------------------
