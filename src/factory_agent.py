@@ -24,6 +24,7 @@ import sys
 import textwrap
 
 import claude
+import claude_gha
 import codex
 import github
 from agents import DONE, Bot, Platform
@@ -31,7 +32,7 @@ from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
 
 # What can run an agent. The settings name one of these for the worker and one for the reviewer.
-PLATFORMS = {"claude": claude.Agent, "codex": codex.Agent}
+PLATFORMS = {"claude": claude.Agent, "claude-gha": claude_gha.Agent, "codex": codex.Agent}
 
 # Limits for one task. The Console workspace also has a monthly one.
 MAX_DOLLARS = 5
@@ -54,7 +55,9 @@ def platform(kind: str) -> type[Platform]:
     if kind not in chosen.ROLES:
         raise FactoryError(f"{name!r} cannot run the {kind} yet, only the {chosen.ROLES[0]}")
     if missing := [variable for variable in chosen.NEEDS if not os.environ.get(variable)]:
-        raise FactoryError(f"{name!r} needs these repository variables: {', '.join(missing)}")
+        raise FactoryError(
+            f"{name!r} needs these from the repository on GitHub: {', '.join(missing)}"
+        )
     return chosen
 
 
@@ -376,6 +379,7 @@ def main() -> int:
         ]
         github.report(f"## {title}\n\n{os.environ['TASK']}")
         with contextlib.closing(Task(title, os.environ["TASK"], *bots)) as task:
+            claude_gha.TOKEN = os.environ.pop(claude_gha.KEY, "")  # for the same reason
             github.report(task.run())
     except Exception as error:  # Nobody watches these runs, so the last step opens an issue.
         reason = github.explain(error)

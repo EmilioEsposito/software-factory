@@ -21,6 +21,9 @@ on:
         required: false
       REVIEWER_APP_PRIVATE_KEY:
         required: false
+      # Only for a reviewer on `claude-gha`. It is paid with somebody's Claude plan.
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
 
 permissions: {}
 
@@ -92,6 +95,7 @@ jobs:
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
           OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
         run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/factory_agent.py'
       # Nobody watches these runs, so a failure opens an issue.
