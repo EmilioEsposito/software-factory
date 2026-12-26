@@ -167,18 +167,19 @@ def read_try(log: str) -> dict:
     # Without the time at the start of each line. A task's own text can hold any line, but it
     # comes before the first agent starts.
     lines = [line.partition(" ")[2] for line in log.splitlines()]
-    start = next((i for i, line in enumerate(lines) if " work" in line and "/sessions/" in line), 0)
+    first = re.compile(r".* work.*/sessions/|The worker is at work on Codex")
+    start = next((i for i, line in enumerate(lines) if first.match(line)), 0)
     lines = lines[start:]
-    paid, on_plan, known, on_codex = 0, 0, False, False  # in cents
+    paid, on_plan, known, on_codex = 0, 0, False, {}  # in cents
     for line in lines:
-        if line.startswith("The reviewer is at work"):
-            on_codex = "on Codex" in line
+        if begun := re.match(r"The (\w+) is at work", line):
+            on_codex[begun[1]] = "on Codex" in line
         if not (found := COST.match(line)):
             continue
         cents, known = round(float(found[1]) * 100), True
         if "Claude plan" in line:
             on_plan += cents
-        elif line.startswith("The reviewer") and on_codex and (paid + cents) % 100 == 0:
+        elif on_codex.get(line.split()[1]) and (paid + cents) % 100 == 0:
             # OpenAI did not say what it cost. Then codex.py counts all that was left for the task,
             # which is no price. It shows as a sum of whole dollars.
             known = False

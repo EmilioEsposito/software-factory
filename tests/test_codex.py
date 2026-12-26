@@ -1,5 +1,6 @@
-"""Offline checks for a reviewer on Codex, against a stand-in for OpenAI."""
+"""Offline checks for an agent on Codex, against a stand-in for OpenAI."""
 
+import base64
 import contextlib
 import json
 import re
@@ -11,12 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 from openai.auth import _workload
-from openai.types.beta.agents import session_create_params
+from openai.types.beta.agents import session_create_params, session_update_params
+from openai.types.beta.agents.environments import file_create_params
 from openai.types.beta.agents.sessions import event_create_params
 from openai.types.beta.agents.vaults import credential_create_params
 from pydantic import TypeAdapter
 from test_factory_agent import (  # noqa: F401 - the fixtures
     BRANCH,
+    PULL,
     REVIEWER,
     TITLE,
     UPGRADE,
@@ -32,12 +35,14 @@ from typing_extensions import is_typeddict
 import claude
 import codex
 import factory_agent
-from settings import SETTINGS
+from settings import SETTINGS, FactoryError
 
 SHAPES = {  # what OpenAI's own package says about each body
     "/agents/sessions": session_create_params.SessionCreateParamsNonStreaming,
+    "/agents/sessions/session_1": session_update_params.SessionUpdateParams,
     "/agents/sessions/session_1/events": event_create_params.EventCreateParams,
     "/vaults/vault_1/credentials": credential_create_params.CredentialCreateParams,
+    "/agents/environments/environment_1/files": file_create_params.FileCreateParams,
 }
 for module in [m for name, m in sys.modules.items() if name.startswith("openai.types.beta")]:
     for kind in vars(module).values():
@@ -105,10 +110,9 @@ class OpenAI:
         return [path for method, path, _ in self.requests if method == "DELETE"]
 
 
-@pytest.fixture
-def openai(monkeypatch, cloud, hub):  # noqa: F811
-    """The worker runs on Claude and has done its part. The reviewer runs on Codex."""
-    openai, exchanges = OpenAI(), []
+@contextlib.contextmanager
+def served(openai, monkeypatch):
+    exchanges = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -121,7 +125,7 @@ def openai(monkeypatch, cloud, hub):  # noqa: F811
                 answer = openai.answer(self.command, path, json.loads(content or "{}"))
             except Exception as error:  # Anything but a 400 would be tried again.
                 answer, status = {"error": {"message": repr(error)}}, 400
-            content = json.dumps(answer).encode()
+            content = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(content)))
@@ -151,13 +155,20 @@ def openai(monkeypatch, cloud, hub):  # noqa: F811
     monkeypatch.setenv("OPENAI_IDENTITY_PROVIDER_ID", "provider")
     monkeypatch.setenv("OPENAI_SERVICE_ACCOUNT_ID", "account")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.setattr(SETTINGS.agents, "reviewer", "codex")
     openai.exchanges = exchanges
-    openai.act = hub.submits("APPROVED")
-    cloud.turns["worker"] = [hub.works(UPGRADE)]
     yield openai
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture
+def openai(monkeypatch, cloud, hub):  # noqa: F811
+    """The worker runs on Claude and has done its part. The reviewer runs on Codex."""
+    monkeypatch.setattr(SETTINGS.agents, "reviewer", "codex")
+    cloud.turns["worker"] = [hub.works(UPGRADE)]
+    with served(OpenAI(), monkeypatch) as openai:
+        openai.act = hub.submits("APPROVED")
+        yield openai
 
 
 def test_a_reviewer_on_codex_can_approve_a_change(openai, hub, cloud, capsys):  # noqa: F811
@@ -323,11 +334,259 @@ def test_the_settings_can_name_the_model(openai, hub, monkeypatch, setting, mode
     assert openai.created()["agent"]["model"] == model
 
 
-def test_codex_cannot_be_the_worker_yet(openai, hub, cloud, monkeypatch):  # noqa: F811
+# --- The worker --------------------------------------------------------------
+
+
+class Container(OpenAI):
+    """OpenAI with a real folder for the container of a worker. The reviewer runs on Claude."""
+
+    def __init__(self, folder):
+        super().__init__()
+        self.folder = folder
+        self.works: list = []  # what the worker does with each message; it returns its calls
+        self.told: list[str] = []
+        self.turn, self.calls, self.files = 0, [], []
+        self.results: list[dict] = []
+
+    def path(self, name: str):
+        return self.folder / name.removeprefix("/workspace/")
+
+    def sh(self, command: str, cwd="repo") -> str:
+        command = command.replace("/workspace", str(self.folder))
+        done = subprocess.run(
+            command, shell=True, cwd=self.folder / cwd, capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    def commit(self, change: dict, branch: str = BRANCH) -> None:
+        for name, text in change.items():
+            (self.folder / "repo" / name).write_text(text)
+        who = "-c user.name='worker-bot[bot]' -c user.email=t@t.invalid"
+        self.sh(
+            f"git add -A && git {who} commit -qm Work && git push -q origin HEAD:refs/heads/{branch}"
+        )
+
+    def begin(self, text: str) -> None:
+        self.turn, self.files = self.turn + 1, []
+        self.told.append(text)
+        self.calls = self.works.pop(0)(text) or []
+
+    def answer(self, method: str, path: str, body: dict) -> dict | bytes:
+        if (method, path) == ("POST", "/agents/sessions"):
+            self.folder.mkdir()
+            content = self.upload.partition(b"filename=")[2].partition(b"\r\n\r\n")[2]
+            content = content.partition(b"\r\n" + self.upload.partition(b"\r\n")[0])[0]
+            self.path("/workspace/repository.git.tar").write_bytes(content)
+            for step in body["environment"]["setup_commands"]:
+                self.sh(step["command"], cwd=".")
+            self.act = self.begin
+        found = super().answer(method, path, body)
+        match method, path.removeprefix("/agents/sessions/session_1"):
+            case "POST", "/events":
+                for event in body["events"]:
+                    if event["type"].endswith("tool_result"):
+                        self.results.append(event)
+                        self.calls = [c for c in self.calls if c["call_id"] != event["call_id"]]
+                    if event["type"].endswith("message"):
+                        self.begin(event["input"][0]["content"][0]["text"])
+            case "POST", "":
+                return self.session({"spend_control": {**self.spend, **body["spend_control"]}})
+            case "GET", "":
+                return self.session({"required_actions": self.calls})
+            case "GET", "/turns":
+                status = "waiting" if self.calls else "completed"
+                turns = [{"id": "copy", "status": "completed", "subagent_id": "a"}]
+                turns += [{"id": f"turn_{self.turn}", "status": status}]
+                return {"data": turns, "has_more": False}
+            case "GET", "/artifacts":
+                made = self.path(codex.OUTPUT)
+                known = {"path": codex.OUTPUT, "size_bytes": made.exists() and made.stat().st_size}
+                listed = [{"id": "artifact_1", "turn_id": f"turn_{self.turn}", **known}]
+                return {"data": listed if made.exists() else [], "has_more": False}
+            case "GET", "/artifacts/artifact_1/content":
+                return self.path(codex.OUTPUT).read_bytes()
+        if path == "/agents/environments/environment_1/files":
+            self.path(body["path"]).write_bytes(base64.b64decode(body["data"]))
+        return found
+
+
+def call(name: str, number: int = 1, **fields) -> dict:
+    known = {"type": "function_call", "turn_id": "turn_1", "call_id": f"call_{number}"}
+    return {**known, "name": name, "arguments": fields}
+
+
+OPENS = call("create_pull_request", branch=BRANCH, title=TITLE, body="It moves.")
+
+
+@pytest.fixture
+def worker(monkeypatch, cloud, hub, tmp_path):  # noqa: F811
+    """The worker runs on Codex, and the reviewer on Claude."""
     monkeypatch.setattr(SETTINGS.agents, "worker", "codex")
+    # Git ignores the depth for a folder, but not for an address.
+    hub.git("remote", "set-url", "origin", hub.origin.as_uri(), cwd=hub.checkout)
+    cloud.turns["reviewer"] = [hub.submits("APPROVED")]
+    with served(Container(tmp_path / "workspace"), monkeypatch) as container:
+        yield container
+
+
+def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa: F811
+    def work(text):
+        assert worker.sh("git rev-parse HEAD") == hub.start
+        worker.commit(UPGRADE)
+        with pytest.raises(FactoryError):
+            hub.git("rev-parse", "--verify", BRANCH)  # GitHub has nothing yet
+        return [OPENS]
+
+    worker.works = [work]
+    assert factory_agent.main() == 0
+    assert len(hub.merges) == 1
+    (pull,) = hub.pulls
+    assert (pull["title"], pull["body"], pull["branch"]) == (TITLE, "It moves.", BRANCH)
+    ((result,), (session,)) = worker.results, worker.sent("/agents/sessions")
+    assert result["success"] and result["call_id"] == "call_1"
+    assert "create_pull_request" in session["agent"]["instructions"]
+    assert worker.deleted() == ["/vaults/vault_1", "/agents/sessions/session_1", "/files/file_1"]
+
+
+def test_openai_gets_no_token_for_the_worker(worker, hub, cloud):  # noqa: F811
+    worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
+    assert factory_agent.main() == 0
+    assert worker.sent("/vaults/vault_1/credentials") == []
+    assert "token-" not in json.dumps(worker.requests)
+    # One to push, and one that can open the pull request.
+    bodies = [body for name, body in cloud.tokens.items() if "worker" in name]
+    asked = [body["permissions"] for body in bodies if "permissions" in body]
+    assert asked == [{"contents": "write"}, {"pull_requests": "write", "contents": "read"}]
+    agent = worker.created()["agent"]
+    assert not [tool for tool in agent["tools"] if tool["type"] == "mcp"]
+
+
+def test_a_fix_starts_from_what_is_new_on_github(worker, hub, cloud):  # noqa: F811
+    """The same session gets the review, and `main`, which has moved in the meantime."""
+
+    def reviews(text):
+        hub.push({"other.py": "new\n"}, "main", who="octocat")
+        hub.submits("CHANGES_REQUESTED", ("app.py", 1, "Say why."))(text)
+
+    def fix(text):
+        command = re.search(r"```bash\n(.*)\n```", text)[1]
+        worker.sh(command)
+        worker.sh("git fetch -q origin && git cat-file -e origin/main:other.py")
+        worker.commit({"app.py": "import webby  # because\n"})
+        return [
+            call("add_reply_to_pull_request_comment", 2, pull_request=9, comment=500, body="Done.")
+        ]
+
+    worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS], fix]
+    cloud.turns["reviewer"] = [reviews, hub.submits("APPROVED")]
+    assert factory_agent.main() == 0
+    assert "Say why." in worker.told[1] and len(hub.pulls) == 1
+    assert hub.replies == [("repos/owner/repo/pulls/9/comments/500/replies", "Done.")]
+    assert len(hub.tested) == 2 and len(hub.merges) == 1
+    # The limit is for the whole session: all but what the review cost.
+    (update,) = worker.sent("/agents/sessions/session_1")
+    assert update == {"spend_control": {"limit": 400}}
+
+
+def test_a_fix_without_news_needs_no_file(worker, hub, cloud):  # noqa: F811
+    worker.works = [
+        lambda text: worker.commit(UPGRADE) or [OPENS],
+        lambda text: worker.commit({"app.py": "import webby  # because\n"}),
+    ]
+    cloud.turns["reviewer"] = [
+        hub.submits("CHANGES_REQUESTED", ("app.py", 1, "Say why.")),
+        hub.submits("APPROVED"),
+    ]
+    assert factory_agent.main() == 0
+    assert worker.sent("/agents/environments/environment_1/files") == []
+    assert worker.told[1].startswith("The reviewer asks for changes.")
+
+
+def test_the_container_refuses_other_branches_and_lost_commits(worker, hub):  # noqa: F811
+    def work(text):
+        worker.commit(UPGRADE)
+        for push in ("HEAD:main", "HEAD:refs/heads/mine", f"+HEAD~1:{BRANCH}", f":{BRANCH}"):
+            with pytest.raises(AssertionError):
+                worker.sh(f"git push -q origin {push}")
+        return [OPENS]
+
+    worker.works = [work]
+    assert factory_agent.main() == 0 and len(hub.merges) == 1
+
+
+def test_a_container_without_those_hooks_changes_only_its_branches(worker, hub, cloud):  # noqa: F811
+    """The worker can write any file there, so what counts is what this program takes out of it."""
+
+    def work(text):
+        worker.commit(UPGRADE)
+        worker.sh("git update-ref refs/heads/main HEAD && git update-ref refs/tags/v1 HEAD")
+        worker.sh(f"git update-ref refs/heads/{BRANCH} HEAD")
+        refs = f"main v1 {BRANCH}"
+        worker.sh(f"git bundle create -q {codex.OUTPUT} {refs} --not origin/main")
+        return [OPENS]
+
+    def look(text):
+        refs = hub.git("for-each-ref", "--format=%(refname)").split()
+        assert refs == [f"refs/heads/{BRANCH}", "refs/heads/main"]
+        assert hub.git("rev-parse", "main") == hub.start
+        hub.submits("APPROVED")(text)
+
+    worker.works, cloud.turns["reviewer"] = [work], [look]
+    assert factory_agent.main() == 0 and len(hub.merges) == 1
+
+
+def test_the_owner_hears_why_nothing_reached_github(worker, hub):  # noqa: F811
+    worker.works = [lambda text: [OPENS]]
     assert factory_agent.main() == 1
-    assert why_it_failed() == "'codex' cannot run the worker yet, only the reviewer"
-    assert cloud.sent("/v1/sessions") == []
+    assert "its work did not get to GitHub: it pushed nothing to" in why_it_failed()
+
+
+def test_a_broken_file_from_the_worker_stops_the_task(worker, hub):  # noqa: F811
+    worker.works = [lambda text: worker.path(codex.OUTPUT).write_text("no bundle") and [OPENS]]
+    assert factory_agent.main() == 1
+    assert "its work did not get to GitHub" in why_it_failed() and hub.pulls == []
+
+
+def test_a_worker_can_stop_without_a_change(worker, hub):  # noqa: F811
+    worker.works = [lambda text: None]
+    assert factory_agent.main() == 1
+    assert why_it_failed() == "no pull request (done): I say why."
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        call("merge_pull_request", pull_request=9),
+        call("create_pull_request", branch=BRANCH, title=TITLE),
+        call("add_reply_to_pull_request_comment", pull_request="9/../8", comment=1, body="x"),
+        call("add_reply_to_pull_request_comment", pull_request=True, comment=1, body="x"),
+    ],
+)
+def test_a_wrong_call_gets_an_error(worker, hub, wrong):  # noqa: F811
+    worker.works = [lambda text: [wrong]]
+    assert factory_agent.main() == 1
+    ((result,),) = [worker.results]
+    assert result["success"] is False and result["error"]
+    assert [words for words in hub.calls if words[0] == "worker"] == []
+
+
+def test_the_container_gets_a_stand_in_for_each_key(worker, hub, monkeypatch):  # noqa: F811
+    hosts = {"SOME_KEY": ["api.some.example"]}
+    monkeypatch.setattr(SETTINGS.agents, "worker_keys", hosts)
+    monkeypatch.setattr(factory_agent, "worker_keys", lambda token: {"SOME_KEY": "the-real-key"})
+    worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
+    assert factory_agent.main() == 0
+    (credential,) = worker.sent("/vaults/vault_1/credentials")
+    assert credential["auth"] == {
+        "type": "environment_variable",
+        "secret_name": "SOME_KEY",
+        "secret_value": "the-real-key",
+        "networking": {"type": "limited", "allowed_hosts": ["api.some.example"]},
+    }
+    session = worker.created()
+    assert "the-real-key" not in json.dumps(session)
+    assert "api.some.example" in session["environment"]["network"]["allowed_domains"]
 
 
 def test_the_shapes_refuse_a_wrong_name():

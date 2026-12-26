@@ -46,7 +46,7 @@ When that stops an agent, the issue "Software factory needs help" names the mist
 | `updates.python` | Each folder with a `pyproject.toml` and a `uv.lock` |
 | `updates.tested_apps` | The pnpm apps that the tests build and test. An npm package is only routine if one of them uses it |
 | `holds` | Packages that stay on their version until a date, with the reason: `vite = { until = 2027-02-01, reason = "breaks the build" }` |
-| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex) or [`claude-gha`](#a-reviewer-on-your-claude-plan). Add a [model](#models) to choose another than the usual one |
+| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, [`codex`](#an-agent-on-codex), or for the reviewer also [`claude-gha`](#a-reviewer-on-your-claude-plan). Add a [model](#models) to choose another than the usual one |
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
 | `agents.worker_keys` | The keys that the worker's tests may use, each with the hosts that may get it: `{ CLERK_SECRET_KEY = ["api.clerk.com"] }`. With `{}` it has none. See [below](#keys-for-the-workers-tests) |
@@ -171,7 +171,7 @@ A cheaper reviewer can miss more. It is the only one who reads a change that mer
 
 Leave `worker_keys` empty if the tests can do without a real service. A key helps when they cannot,
 for example to sign in to a page. The worker's container never gets the key itself, only a stand-in.
-Anthropic puts the real one into a header on the way to the hosts that you name. The reviewer gets
+The platform puts the real one into a header on the way to the hosts that you name. The reviewer gets
 neither.
 
 A tricked worker cannot read the key, but it can use it: everything that the key allows, it can do,
@@ -197,14 +197,14 @@ and it sees the answers. So give it a key that opens nothing of value:
 A stand-in works only for a client that sends the key as it is, in a header. It fails where code
 checks the format of the key, signs with it, or sends it in the body of a request.
 
-The program deletes Anthropic's copy when the task ends. If you cancel the run, delete its vault in
+The program deletes the platform's copy when the task ends. If you cancel the run, delete its vault in
 the Claude Console yourself.
 
-### A reviewer on Codex
+### An agent on Codex
 
-The reviewer can run on Codex instead, in OpenAI's
+The worker, the reviewer or both can run on Codex instead, in OpenAI's
 [Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview), which is in beta.
-OpenAI then gets a copy of the repository for each review, with the history of `main` going back
+OpenAI then gets a copy of the repository for each session, with the history of `main` going back
 about 500 commits. OpenAI takes at most 50 MiB. This also needs no API key.
 
 1. On the OpenAI platform, create a project for this repository. Under its limits, set a monthly one
@@ -225,7 +225,10 @@ about 500 commits. OpenAI takes at most 50 MiB. This also needs no API key.
 
 4. Save the two IDs as the repository variables `OPENAI_IDENTITY_PROVIDER_ID` and
    `OPENAI_SERVICE_ACCOUNT_ID`. They are not secrets.
-5. Write `reviewer = "codex"` in `settings.toml`. To go back, write `claude` again.
+5. Write `reviewer = "codex"` or `worker = "codex"` in `settings.toml`. To go back, write `claude` again.
+
+The worker also needs its `worker.md` to work in OpenAI's container, which can lack tools that
+Anthropic's has. Look closely at its first task.
 
 ### A reviewer on your Claude plan
 
