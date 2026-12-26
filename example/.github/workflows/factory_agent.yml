@@ -41,6 +41,7 @@ jobs:
     with:
       title: ${{ inputs.title }}
       task: ${{ inputs.task }}
-    secrets: # Leave these out if your bots sign in without keys.
+    secrets: # Leave out those that you do not have.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}

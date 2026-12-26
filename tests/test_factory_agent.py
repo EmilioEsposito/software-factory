@@ -1207,7 +1207,7 @@ def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", "cloude")
     assert factory_agent.main() == 1
     assert why_it_failed() == (
-        "the settings let 'cloude' run the reviewer, which is none of ['claude', 'codex']"
+        "the settings let 'cloude' run the reviewer, which is none of ['claude', 'claude-gha', 'codex']"
     )
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 

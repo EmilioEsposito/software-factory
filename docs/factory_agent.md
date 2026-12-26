@@ -32,15 +32,17 @@ The worker then says why, and the run ends without a pull request.
 | [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
 | [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
 | [codex.py](../src/codex.py) | The same for a reviewer on Codex |
+| [claude_gha.py](../src/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
+| [packages.py](../src/packages.py) | Unpacks the changed packages for that reviewer, without running them |
 | [prompts](../src/prompts) | Tell each agent what to do. `worker.md` and `reviewer.md` of the repository are added to them |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
 it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
 
 The settings of a repository name a platform for each agent, and [a model](setup.md#models) if it is
-not the usual one. The platform is `claude`, and the reviewer can
-also run on `codex`. The rest of the code does not depend on it, so another one needs only a file
-like `claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
+not the usual one. The platform is `claude`, and the reviewer can also run on `codex` or
+`claude-gha`. The rest of the code does not depend on it, so another one needs only a file like
+`claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
 
 ### What is different on Codex
 
@@ -52,6 +54,26 @@ like `claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
 | Can be looked at later | In the Console | No. The program deletes the session at the end, because OpenAI keeps its container alive. The review on GitHub stays |
 
 Cancelling a run skips that deletion. The session then has to be deleted by hand.
+
+### What is different on `claude-gha`
+
+Here Claude Code runs in the job on GitHub Actions, next to the program that can act as both bots. So
+this reviewer can only read:
+
+| | `claude` | `claude-gha` |
+| --- | --- | --- |
+| Can be | Worker and reviewer | Reviewer. A worker has to run commands, which this job cannot allow |
+| Is paid with | Credits or money at the API | The limits of one person's Claude plan |
+| Can use | A container with commands, npm, PyPI and the allowed sites | Three tools that read and search files in one folder. No commands and no network |
+| Gets the repository | From GitHub, with a token that can only read | As files: both sides of the change, the diffs, and the packages that the lockfiles add or remove |
+| Submits its review | With GitHub's tools | As its answer. The program checks the form and submits it with the reviewer's bot |
+| Can be looked at later | In the Console | No. The review on GitHub stays |
+
+It cannot look up a changelog or try something out, so more changes can end up with the owner. When
+the plan has no limits left, there is no review and the owner decides.
+
+The program starts Claude Code without the bots' keys and tokens. Claude Code itself has a fixed
+version, and the program checks its hash before it runs.
 
 ## Who can do what
 
@@ -68,7 +90,7 @@ writes the fix into its comment, and the worker's session continues with that. A
 checks that each point is settled, and reviews only what is new since the earlier review. Going over
 all of it again could use up the task's money before a verdict.
 
-**No agent sees a token.** Only the program can sign in as the bots, and only in a workflow on
+**No agent sees a token of the bots.** Only the program can sign in as the bots, and only in a workflow on
 `main`. It gets tokens that last an hour, and new ones each time it wakes the worker. Anthropic
 keeps those outside the containers and adds them to what leaves: one to what Git sends, one to the
 calls of GitHub's tools. With Git, the reviewer can only read. Code in the worker's container can
@@ -164,6 +186,10 @@ and all reviews together. The platform enforces that, even if our run is cancell
 end slightly above its limit. The monthly limit of the workspace in the Claude Console covers all
 tasks of the repository. A reviewer on Codex counts towards the limit of its OpenAI project instead,
 so with both platforms there are two monthly limits.
+
+A reviewer on `claude-gha` costs no money, unless the plan's owner allows extra usage beyond the
+limits. The program still counts what it would have cost at the API towards `MAX_DOLLARS`, so that
+agents which go in circles are stopped.
 
 ## Operating it
 

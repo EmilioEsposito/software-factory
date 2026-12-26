@@ -285,7 +285,7 @@ def test_nothing_runs_without_a_limit(openai, hub):  # noqa: F811
 def test_a_missing_variable_stops_the_task_first(openai, hub, cloud, monkeypatch, missing):  # noqa: F811
     monkeypatch.setenv(missing, "")
     assert factory_agent.main() == 1
-    assert why_it_failed() == f"'codex' needs these repository variables: {missing}"
+    assert why_it_failed() == f"'codex' needs these from the repository on GitHub: {missing}"
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 
 
