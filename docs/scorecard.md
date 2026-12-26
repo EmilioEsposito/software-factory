@@ -22,6 +22,7 @@ The report can name things from a private repository. Do not put it into a publi
 | --- | --- | --- |
 | Merged cleanly | The reviewer approved it, one run was enough, and the owner's account added no commit | If anybody read it closely |
 | Went back to the worker | Each time that a check, a test or the reviewer found something | Whether that was a mistake or a good question |
+| Found something before the merge | How often the program, the tests or the reviewer sent a change back, and how often the owner gave a 👎 | What nobody found, and what the owner found without a 👎 |
 | Waited for the owner | From the factory's last comment to the merge | If the owner was asleep |
 | Failed on main after the merge | A workflow that failed for that commit, or a deploy from `deploys` in the settings | The reason. It can be something else that broke at the same time |
 | Changed again within 14 days | A later commit that rewrote or removed one of its lines. A title such as "Fix …" or "Revert …" is counted as a repair | The reason, so read those commits. A repair in another place does not show |

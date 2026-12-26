@@ -83,11 +83,12 @@ def test_a_run_tells_what_it_cost_and_how_often_it_went_back():
             "Its pull request: https://github.com/o/r/pull/9",
             "The reviewer is at work with Claude Code in this job: Review: A blue door",
             "The reviewer stopped: done. It used the Claude plan. At the API, up to $0.58",
+            "The reviewer asks for changes.",
             "The worker stopped: done. Cost: $1.25",
         )
     )
     expected = {"dollars": 2.35, "on_plan": 0.58, "fixes": 1, "pull": 9, "end": "done"}
-    assert found == {**expected, "known": True, "why": None}
+    assert found == {**expected, "known": True, "why": None, "found_by": {"reviewer": 1}}
 
 
 def test_a_cost_that_openai_did_not_say_is_no_price():

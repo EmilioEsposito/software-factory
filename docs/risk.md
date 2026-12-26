@@ -18,6 +18,20 @@ flowchart LR
   lesson --> guess
 ```
 
+## Where a person adds something
+
+A person is not the safe default. The faults that the first trial knew of were found by reviewers that
+are AIs, or by use. A busy owner who has to approve everything ends up as a rubber stamp, who carries
+the blame and catches nothing. So the aim is few looks that count, for two kinds of change:
+
+- **A high risk,** where being wrong is expensive or cannot be undone.
+- **A business or judgment call.** Each rating has to name that question (`decision`), or say that there
+  is none. "Is this correct?" does not count.
+
+Everything else should rest on proof, on tests and on reviewers, and get better when one of them misses
+something. The scorecard counts who found something before the merge: the program, the tests, the
+reviewer or the owner.
+
 ## One round
 
 Run it in the folder of a repository that uses the factory, with a clone of this one beside it. Keep
@@ -59,7 +73,7 @@ One leak remains: an author can edit the text of a pull request after the review
 | The reviewer found a fault | A version that the reviewer sent back. It is the best source at first, because it needs no waiting |
 | The owner's 👎 | The question under the change |
 | Repaired later, or something failed on main | The scorecard. Both are hints, so read them before you learn from them |
-| Fine | 14 days without any of these, or the owner's 👍 |
+| Fine | 14 days without any of these. The owner's 👍 alone is not enough: it says that looking added nothing, not that the change is right |
 
 "Trouble ranked above fine" takes each pair of a change with trouble and one without, and counts how
 often the first got the higher chance. All of them would be perfect, and half is what guessing gets.
