@@ -449,8 +449,8 @@ class Task:
         numbers = ", ".join(f"#{number}" for number in still)
         return (
             f"{scorecard.QUESTION} After you merge it, react to this comment: 👍 for yes, "
-            "👎 if looking was worth it or if it causes trouble later."
-            + (f" Your answer is still missing on {numbers}." if still else "")
+            "👎 if looking was worth it or if it causes trouble later. To say why, "
+            "write a comment." + (f" Your answer is still missing on {numbers}." if still else "")
         )
 
     def session(self, link: str) -> str:

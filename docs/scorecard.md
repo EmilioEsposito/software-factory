@@ -47,6 +47,10 @@ over an approved change asks **"Could this have merged without you?"** After the
 Nothing waits for the answer, because a security fix must not. Instead, the next comment names up to
 three merged changes that still have none. Only the owner's own reaction counts.
 
+To say why, the owner writes an ordinary comment, anywhere on the pull request. The report lists
+what the owner wrote there, before or after the merge. It leaves out comments that Claude Code
+signed, because a session can write with the owner's account.
+
 ## What it is for
 
 The table "Each kind of change" puts these together. The files decide the kind, not the title. It
