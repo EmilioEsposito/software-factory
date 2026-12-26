@@ -5,7 +5,7 @@ code in that container is given a GitHub token. Anthropic keeps the tokens outsi
 what leaves: one to what Git sends, one to the calls of GitHub's tools. It does the same with the
 keys that the worker's tests may use, and the container has only a stand-in for each.
 
-Another platform needs a module like this one, with a class `Agent` that has the same methods. It
+Another platform needs a module like this one, with a class that fits `Platform` in agents.py. It
 goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
 """
 
@@ -141,6 +141,13 @@ def budget(cents: int) -> dict:
 class Agent:
     """The worker or a reviewer, at work in its container."""
 
+    ROLES = ("worker", "reviewer")
+    NEEDS = (
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_ORGANIZATION_ID",
+        "ANTHROPIC_SERVICE_ACCOUNT_ID",
+        "ANTHROPIC_WORKSPACE_ID",
+    )
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
 
     def __init__(

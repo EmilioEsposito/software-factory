@@ -31,13 +31,48 @@ The worker then says why, and the run ends without a pull request.
 | [checks.py](../src/checks.py) | Holds the rules for a change |
 | [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
 | [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
+| [codex.py](../src/codex.py) | The same for a reviewer on Codex |
+| [claude_gha.py](../src/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
+| [packages.py](../src/packages.py) | Unpacks the changed packages for that reviewer, without running them |
 | [prompts](../src/prompts) | Tell each agent what to do. `worker.md` and `reviewer.md` of the repository are added to them |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
 it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
 
-The settings of a repository name a platform for each agent. `claude` is the only one so far. The
-rest of the code does not depend on it, so another one needs only a file like `claude.py`.
+The settings of a repository name a platform for each agent. That is `claude`, and the reviewer can
+also run on `codex` or `claude-gha`. The rest of the code does not depend on it, so another one needs only a file
+like `claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
+
+### What is different on Codex
+
+| | Claude | Codex |
+| --- | --- | --- |
+| Can be | Worker and reviewer | Reviewer. A worker pushes with a token that lasts an hour, and OpenAI cannot renew it in a running container |
+| Gets the repository | From GitHub, with a token that can only read | As a file with `main` and the branches of the factory. Its container cannot reach GitHub |
+| Is stopped at its limit | By Anthropic | By OpenAI, which calls this "best effort": its count can lag behind, so an agent can cost more than its limit. While OpenAI does not know the cost, the program counts the whole limit as spent |
+| Can be looked at later | In the Console | No. The program deletes the session at the end, because OpenAI keeps its container alive. The review on GitHub stays |
+
+Cancelling a run skips that deletion. The session then has to be deleted by hand.
+
+### What is different on `claude-gha`
+
+Here Claude Code runs in the job on GitHub Actions, next to the program that can act as both bots. So
+this reviewer can only read:
+
+| | `claude` | `claude-gha` |
+| --- | --- | --- |
+| Can be | Worker and reviewer | Reviewer. A worker has to run commands, which this job cannot allow |
+| Is paid with | Credits or money at the API | The limits of one person's Claude plan |
+| Can use | A container with commands, npm, PyPI and the allowed sites | Three tools that read and search files in one folder. No commands and no network |
+| Gets the repository | From GitHub, with a token that can only read | As files: both sides of the change, the diffs, and the packages that the lockfiles add or remove |
+| Submits its review | With GitHub's tools | As its answer. The program checks the form and submits it with the reviewer's bot |
+| Can be looked at later | In the Console | No. The review on GitHub stays |
+
+It cannot look up a changelog or try something out, so more changes can end up with the owner. When
+the plan has no limits left, there is no review and the owner decides.
+
+The program starts Claude Code without the bots' keys and tokens. Claude Code itself has a fixed
+version, and the program checks its hash before it runs.
 
 ## Who can do what
 
@@ -54,7 +89,7 @@ writes the fix into its comment, and the worker's session continues with that. A
 checks that each point is settled, and reviews only what is new since the earlier review. Going over
 all of it again could use up the task's money before a verdict.
 
-**No agent sees a token.** Only the program can sign in as the bots, and only in a workflow on
+**No agent sees a token of the bots.** Only the program can sign in as the bots, and only in a workflow on
 `main`. It gets tokens that last an hour, and new ones each time it wakes the worker. Anthropic
 keeps those outside the containers and adds them to what leaves: one to what Git sends, one to the
 calls of GitHub's tools. With Git, the reviewer can only read. Code in the worker's container can
@@ -77,6 +112,13 @@ gets a stand-in.
 | Everything, until the repository variable `FACTORY_AGENT_MERGES` is `true` | `gh variable set FACTORY_AGENT_MERGES --body true` |
 
 The pull request then asks for the owner's review and says why, and the owner merges or closes it.
+
+To talk it over first, "Continue with Claude" in that comment
+[opens Claude Code](https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions) with a message
+about the pull request. Nothing starts until the owner sends it. The session runs on the owner's
+Claude plan and acts on GitHub as the owner, so the rules for the bots do not hold it back. The
+message tells it to change nothing until asked. Pick an environment without keys for it, because the
+change can contain text by strangers.
 
 So an upgrade that needs only new package versions can merge by itself, and one that needs anything
 else waits.
@@ -130,9 +172,9 @@ to give them orders (prompt injection). So nothing here relies on one agent beha
 
 Three risks remain. A hostile change that waits for nobody, fools the reviewer and passes the tests
 reaches production. The job that can act as the bots uses a few Python packages from `uv.lock`, such
-as the one that signs in to Anthropic. They are locked by hash. And a tricked worker cannot read a
-key for tests, but it can use it, and could send out what the service answers. So the account of
-such a key should hold nothing of value.
+as those that sign in to Anthropic and OpenAI. They are locked by hash. And a tricked worker cannot
+read a key for tests, but it can use it, and could send out what the service answers. So the account
+of such a key should hold nothing of value.
 
 ## Adding a kind of work
 
@@ -152,9 +194,14 @@ out the text, because strangers write that. The trigger for errors uses only
 ## Cost
 
 One task can cost up to `MAX_DOLLARS` in [factory_agent.py](../src/factory_agent.py), for the work
-and all reviews together. Anthropic enforces that, even if our run is cancelled, and a session can
-end slightly above its limit. The workspace's monthly limit in the Claude Console covers all tasks
-of the repository.
+and all reviews together. The platform enforces that, even if our run is cancelled, and a session can
+end slightly above its limit. The monthly limit of the workspace in the Claude Console covers all
+tasks of the repository. A reviewer on Codex counts towards the limit of its OpenAI project instead,
+so with both platforms there are two monthly limits.
+
+A reviewer on `claude-gha` costs no money, unless the plan's owner allows extra usage beyond the
+limits. The program still counts what it would have cost at the API towards `MAX_DOLLARS`, so that
+agents which go in circles are stopped.
 
 ## Operating it
 

@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
@@ -786,6 +786,22 @@ def test_the_comment_is_about_the_last_commit(cloud, hub):
     assert "What changes in the lockfiles was not checked." in text and "webby" not in text
 
 
+def test_the_owner_can_continue_with_claude(cloud, hub):
+    """The session has the owner's rights, so its message must hold nothing that an agent wrote."""
+    cloud.turns["worker"] = [hub.works(UPGRADE, stop="budget_reached")]
+    assert factory_agent.main() == 0
+    link = re.search(r"\[Continue with Claude\]\((\S+)\)", asked_owner(hub))[1]
+    url = urlsplit(link)
+    fields = parse_qs(url.query, strict_parsing=True)
+    assert (url.netloc, url.path) == ("claude.ai", "/code")
+    assert fields.keys() == {"prompt", "repositories"}
+    assert fields["repositories"] == [os.environ["GITHUB_REPOSITORY"]]
+    (prompt,) = fields["prompt"]
+    assert hub.pulls[0]["html_url"] in prompt
+    assert "Do not push, comment, approve or merge until I ask you to." in prompt
+    assert "budget_reached" not in prompt and hub.pulls[0]["title"] not in prompt
+
+
 def test_a_change_without_packages_says_so(cloud, hub, agree):
     cloud.turns["worker"] = [hub.works({"app.py": "import webby.two\n"})]
     hub.decision = "REVIEW_REQUIRED"
@@ -1240,7 +1256,8 @@ def test_a_problem_with_the_keys_stops_the_task(
 
 
 def test_a_platform_that_cannot_hide_the_keys_gets_no_worker(cloud, hub, one_password, monkeypatch):
-    monkeypatch.setitem(factory_agent.PLATFORMS, "open", type("Agent", (), {}))
+    open_one = type("Agent", (claude.Agent,), {"HIDES_KEYS": False})
+    monkeypatch.setitem(factory_agent.PLATFORMS, "open", open_one)
     monkeypatch.setattr(SETTINGS.agents, "worker", "open")
     assert factory_agent.main() == 1
     assert why_it_failed() == "'open' cannot hide worker_keys from the container"
@@ -1338,6 +1355,8 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
     """The program needs these methods from a platform, and nothing else."""
 
     class Another:
+        ROLES, NEEDS = ("reviewer",), ()
+
         def __init__(self, kind, bot, commit, title, text, cents):
             assert (kind, bot.name, cents) == ("reviewer", REVIEWER, 400)
             assert title == f"Review: {TITLE}" and "pull request 9 in `owner/repo`" in text
@@ -1364,7 +1383,7 @@ def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", "cloude")
     assert factory_agent.main() == 1
     assert why_it_failed() == (
-        "the settings let 'cloude' run the reviewer, which is none of ['claude']"
+        "the settings let 'cloude' run the reviewer, which is none of ['claude', 'claude-gha', 'codex']"
     )
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 

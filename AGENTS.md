@@ -35,7 +35,8 @@ code cannot show, for people and for coding agents.
   1Password stay out of the program that can act as the bots. Update it with
   `uv lock --script src/read_keys.py --upgrade`.
 - `src/claude.py` is the only file that knows the platform behind an agent. A second platform gets a
-  file of its own, with the same class, and one line in `PLATFORMS` in `src/factory_agent.py`.
+  file of its own, as `src/codex.py` and `src/claude_gha.py` are, with a class that fits `Platform` in
+  `src/agents.py`, and one line in `PLATFORMS` in `src/factory_agent.py`.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped
   without a word.
 

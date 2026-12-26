@@ -15,13 +15,17 @@ on:
         type: string
         required: true
     # They come from the caller's environment `factory`, but only if the caller also names them. The
-    # first two are for Apps that sign in with a key, and the last one is for `worker_keys`.
+    # first two are for Apps that sign in with a key.
     secrets:
       FACTORY_APP_PRIVATE_KEY:
         required: false
       REVIEWER_APP_PRIVATE_KEY:
         required: false
+      # Only for `worker_keys`. It reads them from 1Password.
       OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
+      # Only for a reviewer on `claude-gha`. It is paid with somebody's Claude plan.
+      CLAUDE_CODE_OAUTH_TOKEN:
         required: false
 
 permissions: {}
@@ -93,6 +97,9 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
         run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/factory_agent.py'
       # Nobody watches these runs, so a failure opens an issue.
