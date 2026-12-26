@@ -1151,9 +1151,10 @@ def landing(monkeypatch, tmp_path):
 
     git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
     git("init", "-q", "-b", "main")
-    git("config", "user.name", "Test")
-    git("config", "user.email", "test@example.invalid")
-    git("config", "commit.gpgsign", "false")
+    for repository in (origin, checkout):
+        git("config", "user.name", "Test", cwd=repository)
+        git("config", "user.email", "test@example.invalid", cwd=repository)
+        git("config", "commit.gpgsign", "false", cwd=repository)
     git("add", ".")
     git("commit", "-qm", "start")
     git("remote", "add", "origin", str(origin))
