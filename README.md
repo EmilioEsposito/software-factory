@@ -57,7 +57,8 @@ it.
 | [logfire_investigate.py](src/logfire_investigate.py) | Finds the next error for the agent |
 | [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
 | [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
-| [agents.py](src/agents.py), [claude.py](src/claude.py), [codex.py](src/codex.py) | What an agent is on any platform, on Claude Managed Agents and on Codex |
+| [agents.py](src/agents.py), [claude.py](src/claude.py), [codex.py](src/codex.py), [claude_gha.py](src/claude_gha.py) | What an agent is on any platform, on Claude Managed Agents, on Codex, and with Claude Code in the job itself |
+| [packages.py](src/packages.py) | Unpacks packages for a reviewer that has no commands |
 | [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
 
 ## Working on it

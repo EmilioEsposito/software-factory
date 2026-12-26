@@ -50,7 +50,7 @@ class Platform(Protocol):
     """
 
     ROLES: tuple[str, ...]  # "worker", "reviewer" or both
-    NEEDS: tuple[str, ...]  # the variables of the repository that it cannot work without
+    NEEDS: tuple[str, ...]  # the variables and secrets that it cannot work without
 
     def __init__(self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int):
         """Start on this commit of `main`. The platform itself stops the agent at `cents`."""

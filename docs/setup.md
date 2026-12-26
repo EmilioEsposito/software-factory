@@ -41,7 +41,7 @@ The file needs every name in this table. A missing or an unknown one stops the r
 | `updates.python` | Each folder with a `pyproject.toml` and a `uv.lock` |
 | `updates.tested_apps` | The pnpm apps that the tests build and test. An npm package is only routine if one of them uses it |
 | `holds` | Packages that stay on their version until a date, with the reason: `vite = { until = 2027-02-01, reason = "breaks the build" }` |
-| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex) |
+| `agents.worker`, `agents.reviewer` | The platform that each agent runs on: `claude`, or for the reviewer also [`codex`](#a-reviewer-on-codex) or [`claude-gha`](#a-reviewer-on-your-claude-plan) |
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
 | `errors.project` | The project in Logfire, with its organization |
@@ -88,7 +88,7 @@ create the environment again:
 gh api repos/{owner}/{repo}/environments/factory --jq .node_id
 ```
 
-Then remove `secrets` from both files in your repository.
+Then remove the keys of the Apps from `secrets` in both files in your repository.
 
 **With keys**, generate one on the page of each App, save it in the environment `factory`, and
 delete the file. As a repository secret, a workflow on any branch could read it.
@@ -166,6 +166,28 @@ OpenAI then gets a copy of the repository for each review. This also needs no AP
 4. Save the two IDs as the repository variables `OPENAI_IDENTITY_PROVIDER_ID` and
    `OPENAI_SERVICE_ACCOUNT_ID`. They are not secrets.
 5. Write `reviewer = "codex"` in `settings.toml`. To go back, write `claude` again.
+
+### A reviewer on your Claude plan
+
+The reviewer can also run with Claude Code inside the job on GitHub Actions, as `claude-gha`. That is
+paid with the limits of one person's Claude plan. It shares those limits with everything else that
+person does with Claude, so a busy day can leave a pull request without a review. Then the owner
+decides.
+
+Unlike the other two, this needs a stored secret: a token for that person's plan. It lasts a year,
+and whoever has it can use up the limits.
+
+1. On your own computer, run `claude setup-token` and sign in. It prints the token once.
+2. Save the token in the environment `factory`. This command asks for it, so it does not end up in
+   the history of your shell:
+
+   ```bash
+   gh secret set CLAUDE_CODE_OAUTH_TOKEN --env factory
+   ```
+
+3. Keep the line with `CLAUDE_CODE_OAUTH_TOKEN` under `secrets` in your `factory_agent.yml`. GitHub
+   passes on only the secrets that the file names.
+4. Write `reviewer = "claude-gha"` in `settings.toml`. To go back, write `claude` again.
 
 ## 5. Let it read the errors
 

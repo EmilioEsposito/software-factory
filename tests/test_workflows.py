@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import claude_gha
 import dependency_factory
 import factory_agent
 import github
@@ -165,7 +166,8 @@ def test_the_job_that_holds_the_keys():
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))} - {"REASON"}
     keys = {name.replace("CLIENT_ID", "PRIVATE_KEY") for name in apps}
-    assert needed | apps | keys | {"FACTORY_AGENT_MERGES", "GH_TOKEN"} == set(task["env"])
+    needed |= {claude_gha.KEY, "FACTORY_AGENT_MERGES", "GH_TOKEN"}
+    assert needed | apps | keys == set(task["env"])
     assert failed["if"] == "${{ failure() }}"
     assert failed["run"] == "python ../factory/src/factory_agent.py --failed"
     # The last step still has to run when the time is over.
