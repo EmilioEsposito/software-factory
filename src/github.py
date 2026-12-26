@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import time
+import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -54,6 +55,21 @@ def report(text: str) -> None:
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a") as summary:
             summary.write(text + "\n\n")
+
+
+def explain(error: Exception) -> str:
+    """Why a run stopped, on one line, so that text from a lockfile cannot start a line of a log.
+
+    A mistake in our own code says little without its kind and its place.
+    """
+    said = " ".join(str(error).split())
+    if isinstance(error, FactoryError):
+        return said
+    here = Path(__file__).resolve().parent
+    frames = traceback.extract_tb(error.__traceback__)
+    place = next((f for f in reversed(frames) if Path(f.filename).resolve().parent == here), None)
+    where = f" at {Path(place.filename).name}:{place.lineno}" if place else ""
+    return f"{type(error).__name__}{where}: {said}"
 
 
 # --- From a commit to production ---------------------------------------------

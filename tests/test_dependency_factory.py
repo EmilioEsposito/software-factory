@@ -672,6 +672,29 @@ def test_a_routine_update_leaves_our_own_projects_alone():
     assert set(lockfiles.check_uv(before, more, routine=False)) == {("pylib", "1.2.0")}
 
 
+def bare(lock: str) -> str:
+    """The lockfile of a project without constraints or the like: uv leaves `[manifest]` out."""
+    return lock[: lock.index("[manifest]")] + lock[lock.index("[[package]]") :]
+
+
+def test_a_project_can_get_its_first_constraint():
+    before = files(**{"uv.lock": bare(uv_lock()), "pyproject.toml": '[project]\nname = "sample"\n'})
+    plan = dependency_factory.make_plan([alert("pylib", "1.2.0", path="uv.lock")], before)
+    after = {**before, **lockfiles.raise_floors(plan["routine"][0], before)}
+    after["uv.lock"] = uv_lock("1.2.0")
+    assert dependency_factory.problems(plan["routine"], before, after, min_age_days=3) == []
+    # Every other setting still has to stay as it was.
+    other = "[manifest]\noverrides = [{ name = 'x', specifier = '*' }]\n"
+    after["uv.lock"] = after["uv.lock"].replace("[manifest]\n", other)
+    with pytest.raises(FactoryError, match="changes settings in uv.lock"):
+        dependency_factory.problems(plan["routine"], before, after, min_age_days=3)
+
+
+def test_an_agent_can_update_a_project_without_constraints():
+    before, after = bare(uv_lock()), bare(uv_lock("1.2.0"))
+    assert set(lockfiles.check_uv(before, after, routine=False)) == {("pylib", "1.2.0")}
+
+
 def without(system: str, lock: str) -> str:
     return re.sub(rf".*{system}_.*\.whl.*\n", "", lock)
 
@@ -1323,7 +1346,7 @@ def test_a_bot_that_cannot_sign_in_is_reported(landing, monkeypatch, bot):
     [
         ("plan", None, "the plan changed"),
         (None, FactoryError("tests failed"), "tests failed"),
-        (None, RuntimeError("surprise"), "surprise"),
+        (None, KeyError("surprise"), "KeyError at dependency_factory.py:"),
     ],
 )
 def test_every_failed_landing_asks_for_help(monkeypatch, tmp_path, change, error, help_text):

@@ -441,8 +441,7 @@ def main() -> int:
     try:
         github.report(land(plan, update, repo, run_id, args.min_age_days))
     except Exception as error:  # Nobody watches these runs, so any failure must be reported.
-        # On one line, so that text from a lockfile cannot start a line of the job's log.
-        failed = " ".join(str(error).split()) or type(error).__name__
+        failed = github.explain(error)
         github.report(f"**Stopped:** {failed}")
         github.ask_for_help(repo, run_id, failed)
     finally:

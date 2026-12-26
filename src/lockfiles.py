@@ -478,7 +478,9 @@ def check_uv(before: str, after: str, routine: bool = True) -> dict[tuple[str, s
     """
     old, new = tomllib.loads(before), tomllib.loads(after)
     for data in (old, new):
-        data["manifest"].pop("constraints", None)  # `uv sync --locked` checks this part.
+        # `uv sync --locked` checks the constraints. uv leaves the whole table out if it is empty,
+        # as in a project that gets its first constraint with this change.
+        data.setdefault("manifest", {}).pop("constraints", None)
     if routine and {**old, "package": 0} != {**new, "package": 0}:
         raise FactoryError("changes settings in uv.lock")
     # Without a wheel, uv builds a package from source with tools that no lockfile names. A

@@ -799,6 +799,13 @@ def test_a_long_list_of_packages_is_cut(cloud, hub, agree, monkeypatch):
     assert "\n- r10\n- r11\n" in text  # The owner sees every reason.
 
 
+def test_a_mistake_in_our_code_is_reported_with_its_place(cloud, hub, agree, monkeypatch):
+    """The first one in a real run said only "'manifest'"."""
+    monkeypatch.setattr(factory_agent, "check_change", lambda *_: {}["manifest"])
+    assert factory_agent.main() == 1
+    assert re.fullmatch(r"KeyError at factory_agent\.py:\d+: 'manifest'", why_it_failed())
+
+
 @pytest.mark.parametrize("stop", ["budget_reached", "refusal", "retries_exhausted", "terminated"])
 def test_a_worker_without_a_change_is_reported(cloud, hub, stop):
     cloud.turns["worker"] = [lambda text: stop]

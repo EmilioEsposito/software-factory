@@ -374,7 +374,7 @@ def main() -> int:
         with contextlib.closing(Task(title, os.environ["TASK"], *bots)) as task:
             github.report(task.run())
     except Exception as error:  # Nobody watches these runs, so the last step opens an issue.
-        reason = " ".join(str(error).split()) or type(error).__name__
+        reason = github.explain(error)
         github.report(f"**Stopped:** {reason}")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"reason={reason}\n")
