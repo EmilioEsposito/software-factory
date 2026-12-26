@@ -199,7 +199,8 @@ the Claude Console yourself.
 
 The reviewer can run on Codex instead, in OpenAI's
 [Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview), which is in beta.
-OpenAI then gets a copy of the repository for each review. This also needs no API key.
+OpenAI then gets a copy of the repository for each review, with the history of `main` going back
+about 500 commits. OpenAI takes at most 50 MiB. This also needs no API key.
 
 1. On the OpenAI platform, create a project for this repository. Under its limits, set a monthly one
    and turn on "Enforce a hard limit". Without that, OpenAI only sends a message.

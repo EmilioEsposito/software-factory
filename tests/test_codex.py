@@ -51,7 +51,7 @@ class OpenAI:
 
     def __init__(self):
         self.requests: list[tuple[str, str, dict]] = []
-        self.uploads: list[bytes] = []
+        self.upload = b""
         self.act = lambda text: None  # what the reviewer does
         self.looks = [{}]  # what each look at the session finds; the last one repeats
         self.turns: list[dict] = [{"status": "completed"}]
@@ -64,7 +64,7 @@ class OpenAI:
             TypeAdapter(shape).validate_python(body)
         match method, path:
             case "POST", "/files":
-                return {"id": f"file_{len(self.uploads)}"}
+                return {"id": "file_1"}
             case "POST", "/vaults":
                 return {"id": "vault_1"}
             case "POST", "/agents/sessions":
@@ -114,8 +114,7 @@ def openai(monkeypatch, cloud, hub):  # noqa: F811
             path = self.path.partition("?")[0]
             status = 401 if self.headers["Authorization"] != "Bearer for-an-hour" else 200
             if path == "/files" and self.command == "POST":
-                openai.uploads.append(content)
-                content = b""
+                openai.upload, content = content, b""
             try:
                 answer = openai.answer(self.command, path, json.loads(content or "{}"))
             except Exception as error:  # Anything but a 400 would be tried again.
@@ -200,23 +199,21 @@ def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa
     assert "token-" not in json.dumps(openai.requests)
 
 
-@pytest.mark.parametrize("size", [codex.PART, 100])
-def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, size):  # noqa: F811
-    """Its setup and the commands in the reviewer's prompt work on what we send, also in parts."""
-    monkeypatch.setattr(codex, "PART", size)
+@pytest.mark.parametrize("depth", [codex.DEPTH, 1])
+def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, depth):  # noqa: F811
+    """Its setup and the commands in the reviewer's prompt work on what we send."""
+    monkeypatch.setattr(codex, "DEPTH", depth)
+    # Git ignores the depth for a folder, but not for an address.
+    hub.git("remote", "set-url", "origin", hub.origin.as_uri(), cwd=hub.checkout)
     assert factory_agent.main() == 0
     place = openai.created()["environment"]
+    (file,) = place["files"]
+    assert file == {"type": "file_id", "file_id": "file_1", "path": f"{codex.COPY}.tar"}
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    assert len(place["files"]) == len(openai.uploads) and (len(openai.uploads) > 10) == (
-        size == 100
-    )
-    for file, upload in zip(place["files"], openai.uploads, strict=True):
-        content = upload.partition(b"filename=")[2].partition(b"\r\n\r\n")[2]
-        content = content.partition(b"\r\n" + upload.partition(b"\r\n")[0])[0]
-        assert len(content) <= size
-        (workspace / file["path"].removeprefix("/workspace/")).write_bytes(content)
-    assert {f"/files/{file['file_id']}" for file in place["files"]} <= {*openai.deleted()}
+    content = openai.upload.partition(b"filename=")[2].partition(b"\r\n\r\n")[2]
+    content = content.partition(b"\r\n" + openai.upload.partition(b"\r\n")[0])[0]
+    (workspace / "repository.git.tar").write_bytes(content)
     for step in place["setup_commands"]:
         command = step["command"].replace("/workspace", str(workspace))
         subprocess.run(command, shell=True, check=True, cwd=workspace)
@@ -226,6 +223,9 @@ def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, s
 
     commit = re.search("commit to review is `(.*?)`", openai.created()["input"])[1]
     assert git("rev-parse", "HEAD").strip() == hub.start
+    assert git("rev-parse", "--is-shallow-repository").strip() == (
+        "true" if depth == 1 else "false"
+    )
     git("fetch", "-q", "origin", BRANCH)
     assert git("diff", "--name-only", "HEAD", commit).split() == sorted(UPGRADE, key=str)
 
