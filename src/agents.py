@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 import github
+import read_keys
 from settings import FOLDER, SETTINGS, FactoryError
 
 DONE = "done"  # what a platform says when an agent did its part and stopped
@@ -66,7 +67,10 @@ def worker_keys(token: str) -> dict[str, str]:
         if not hosts or not all(re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", h) for h in hosts):
             raise FactoryError(f"worker_keys needs the exact hosts for {name}")
     if not token:
-        raise FactoryError("worker_keys needs the secret OP_SERVICE_ACCOUNT_TOKEN")
+        raise FactoryError(
+            "worker_keys needs the secret OP_SERVICE_ACCOUNT_TOKEN. Save it in the GitHub environment "
+            "`factory`, and pass it on in factory_agent.yml"
+        )
     script = str(Path(__file__).with_name("read_keys.py"))
     # Nothing but what uv needs, so it cannot act as this workflow.
     env = {n: os.environ[n] for n in ("PATH", "HOME", "SSL_CERT_FILE") if n in os.environ}
@@ -84,6 +88,11 @@ def worker_keys(token: str) -> dict[str, str]:
     if done.returncode:
         said = (done.stderr.strip().splitlines() or ["no reason"])[-1]
         raise FactoryError(f"could not read worker_keys: {said}")
+    # Only a line of names, because anything else there could quote what the program read.
+    for line in done.stderr.splitlines():
+        fix = re.escape(read_keys.UNUSED_FIX)
+        if re.fullmatch(rf"{re.escape(read_keys.UNUSED)}[A-Z0-9_, ]+{fix}", line):
+            print(f"::warning::{line}", flush=True)
     keys = json.loads(done.stdout)
     for name, key in keys.items():
         if not re.fullmatch(r"[!-~]+", key):  # what a header can hold, and a log can mask
