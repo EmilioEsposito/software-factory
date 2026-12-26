@@ -3,6 +3,7 @@
 
     python ../software-factory/src/scorecard.py            a report in Markdown
     python ../software-factory/src/scorecard.py --json     the same facts, for another program
+    python ... --ratings <file>                            either one, with what risk.py keeps
 
 It runs in the folder of a repository that uses the factory, reads with `gh`, and changes nothing.
 docs/scorecard.md says what each number means, and what it cannot show.
@@ -18,8 +19,10 @@ import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import github
+import risk
 from settings import SETTINGS, FactoryError
 
 DAYS = 14  # how long a merged change is watched for a later fix
@@ -36,6 +39,12 @@ COST = re.compile(r"^(?:The \w+|It) stopped.*?\$(\d+\.\d\d)")
 STOPPED = re.compile(r"\*\*Stopped:\*\* (.*)")
 # `github.explain` names the place only for a mistake in our own code or a service that failed.
 BROKE = re.compile(r"^\w+ at \w+\.py:\d+: ")
+# What factory_agent.py prints when a change goes back to the worker, and who found the reason.
+FOUND = {
+    "A program refuses this change": "program",
+    "The tests on the pull request fail": "tests",
+    "The reviewer asks for changes": "reviewer",
+}
 REPAIR = re.compile(r"\b(revert|fix|repair|restore|hotfix)", re.IGNORECASE)
 
 
@@ -61,6 +70,10 @@ def login(item: dict) -> str | None:
 
 
 # --- The owner's answer ------------------------------------------------------
+
+
+def was_asked(comments: list[dict]) -> bool:
+    return any(QUESTION in c["body"] and login(c).endswith("[bot]") for c in comments)
 
 
 def answer(repo: str, comments: list[dict]) -> str | None:
@@ -89,7 +102,7 @@ def unanswered(repo: str, worker: str) -> list[int]:
         if not pull["merged_at"] or login(pull) != worker:
             continue
         comments = pages(f"repos/{repo}/issues/{pull['number']}/comments")
-        if any(QUESTION in c["body"] for c in comments) and not answer(repo, comments):
+        if was_asked(comments) and not answer(repo, comments):
             found.append(pull["number"])
         if len(found) == REMIND:
             break
@@ -186,10 +199,25 @@ def read_try(log: str) -> dict:
         "dollars": paid / 100,
         "on_plan": on_plan / 100,
         "fixes": max(sum(line.startswith("The worker stopped") for line in lines) - 1, 0),
+        "found_by": dict(
+            Counter(who for line in lines for start, who in FOUND.items() if line.startswith(start))
+        ),
         "pull": int(pull[-1]) if pull else None,
         "end": end,
         "why": why,
     }
+
+
+def verdicts(repo: str, number: int, reviews: list[dict]) -> list[str]:
+    """What each review said, such as "approved". GitHub calls a dismissed one only "dismissed",
+    whether it had approved or asked for a change, and the history knows which."""
+    before = {}
+    if any(r["state"] == "DISMISSED" for r in reviews):
+        for event in pages(f"repos/{repo}/issues/{number}/timeline"):
+            if event["event"] == "review_dismissed":
+                past = event["dismissed_review"]
+                before[past["review_id"]] = past["state"]
+    return [before.get(r["id"], r["state"]).lower() for r in reviews]
 
 
 def read_pull(repo: str, pull: dict, tries: list[dict]) -> dict:
@@ -199,6 +227,7 @@ def read_pull(repo: str, pull: dict, tries: list[dict]) -> dict:
     comments = pages(f"repos/{repo}/issues/{number}/comments")
     reviews = [r for r in pages(f"{path}/reviews") if login(r) not in (worker, None)]
     by_bot = [r for r in reviews if login(r).endswith("[bot]")]
+    said = verdicts(repo, number, by_bot)
     commits = pages(f"{path}/commits")
     own = [t for t in tries if number == t["pull"] or branch == t["branch"]]
     # When the agents handed it over: with their last comment, or else when it was opened.
@@ -224,15 +253,22 @@ def read_pull(repo: str, pull: dict, tries: list[dict]) -> dict:
         "by_factory": bool(by_bot) and merged_by(repo, pull) == login_of_reviewer(by_bot),
         "tries": len(own),
         "fixes": sum(t["fixes"] for t in own),
-        # GitHub turns an approval into DISMISSED when a newer commit comes.
-        "asked_for_changes": sum(r["state"] == "CHANGES_REQUESTED" for r in by_bot),
-        "approved": bool(by_bot) and by_bot[-1]["state"] in ("APPROVED", "DISMISSED"),
+        "asked_for_changes": said.count("changes_requested"),
+        "newest": pull["head"]["sha"],
+        # The commits that the reviewer found a fault in
+        "sent_back": [
+            r["commit_id"]
+            for r, what in zip(by_bot, said, strict=True)
+            if what == "changes_requested"
+        ],
+        "approved": said[-1:] == ["approved"],
         "owner_edits": len(edits),
         "owner_said": words,
         "hours_waited": round((when(end) - when(ready)).total_seconds() / 3600, 1) if end else None,
         "dollars": round(sum(t["dollars"] for t in own), 2),
         "on_plan": round(sum(t["on_plan"] for t in own), 2),
         "proof": proof(pull["body"] or ""),
+        "asked": was_asked(comments),
         "answer": answer(repo, comments),
     }
 
@@ -355,6 +391,7 @@ def report(facts: dict) -> str:
     ends = Counter(t["end"] for t in tries)
     waits = [pull["hours_waited"] for pull in merged if not pull["by_factory"]]
     unknown = sum(not t["known"] for t in tries)
+    asked = [pull for pull in merged if pull["asked"]]
     rows = [
         ["Pull requests", f"{len(pulls)}: " + count(p["outcome"] for p in pulls)],
         ["Runs of the agents", f"{len(tries)}: " + count(t["end"] for t in tries)],
@@ -365,6 +402,11 @@ def report(facts: dict) -> str:
         ],
         ["Merged by the factory itself", share(sum(p["by_factory"] for p in merged), len(merged))],
         ["Went back to the worker", f"{sum(t['fixes'] for t in tries)} times"],
+        [
+            "Found something before the merge",
+            count(who for t in tries for who, times in t["found_by"].items() for _ in range(times))
+            + f". The owner's 👎: {sum(p['answer'] == 'no' for p in merged)}",
+        ],
         [
             "Waited for the owner",
             f"{statistics.median(waits):.1f} hours (median)" if waits else "-",
@@ -388,7 +430,7 @@ def report(facts: dict) -> str:
             f"${sum(t['on_plan'] for t in tries):.2f} more from a Claude plan"
             + (f". {unknown} runs do not say all of theirs" if unknown else ""),
         ],
-        ["Answered by the owner", share(sum(p["answer"] is not None for p in merged), len(merged))],
+        ["Answered by the owner", share(sum(p["answer"] is not None for p in asked), len(asked))],
     ]
     parts = [
         f"# How the factory does in {facts['repo']}",
@@ -420,6 +462,8 @@ def report(facts: dict) -> str:
     ]
     if said:
         parts += ["## What the owner said", "\n".join(said)]
+    if "ratings" in facts:
+        parts += ["## What the risk ratings are worth", risk.report(facts)]
     broken = [f"- [{t['title']}]({t['link']}): {t['why'][:200]}" for t in tries if t["why"]]
     if ends["the factory broke"] or ends["stopped early"]:
         parts += ["## Runs that stopped", "\n".join(broken)]
@@ -470,13 +514,14 @@ def row(pull: dict) -> list:
         "; ".join(pull["proof"]) or "-",
         "; ".join(pull.get("failed_on_main") or []) or "-",
         "; ".join(f"{item['commit']} {item['title']}" for item in later) or "-",
-        pull["answer"] or "-",
+        pull["answer"] or ("open" if pull["asked"] else "not asked"),
     ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Show how well the factory does here.")
     parser.add_argument("--json", action="store_true", help="print the facts and no report")
+    parser.add_argument("--ratings", type=Path, help="add the ratings in this file (docs/risk.md)")
     wanted = parser.parse_args()
     origin = github.run("git", "remote", "get-url", "origin")
     repo = re.search(r"([\w.-]+/[\w.-]+?)(\.git)?/?$", origin)[1]
@@ -484,6 +529,10 @@ def main() -> None:
         facts = collect(repo)
     except FactoryError as error:
         raise SystemExit(f"No report: {error}")
+    if wanted.ratings:
+        facts["ratings"] = risk.load(wanted.ratings)
+        for pull in facts["pulls"]:
+            pull["rating"] = risk.newest(facts["ratings"], pull["number"], pull["newest"])
     print(json.dumps(facts, indent=2) if wanted.json else report(facts))
 
 
