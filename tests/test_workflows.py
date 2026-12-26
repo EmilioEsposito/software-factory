@@ -166,7 +166,7 @@ def test_the_job_that_holds_the_keys():
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
     keys = {name.replace("CLIENT_ID", "PRIVATE_KEY") for name in apps}
-    needed |= {claude_gha.KEY, "FACTORY_AGENT_MERGES", "GH_TOKEN"}
+    needed |= {claude_gha.KEY, "FACTORY_AGENT_MERGES", "GH_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN"}
     assert needed | apps | keys == set(task["env"])
     assert failed["if"] == "${{ failure() }}"
     assert failed["run"] == "python ../factory/src/report_failure.py"

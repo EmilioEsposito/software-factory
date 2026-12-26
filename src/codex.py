@@ -94,6 +94,7 @@ class Agent:
     ROLES = ("reviewer",)
     MODELS = ("gpt-6.3-astra", "gpt-6.2-sol")
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
+    HIDES_KEYS = False
 
     def __init__(
         self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str

@@ -116,6 +116,7 @@ class Agent:
     ROLES = ("reviewer",)
     MODELS = ("claude-opus-5-6", "claude-sonnet-5-6")
     NEEDS = (KEY,)
+    HIDES_KEYS = False
 
     def __init__(
         self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str

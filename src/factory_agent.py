@@ -28,7 +28,7 @@ import claude
 import claude_gha
 import codex
 import github
-from agents import DONE, Bot, Platform
+from agents import DONE, Bot, Platform, worker_keys
 from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
 
@@ -66,6 +66,8 @@ def platform(kind: str) -> tuple[type[Platform], str]:
         raise FactoryError(
             f"{name!r} needs these from the repository on GitHub: {', '.join(missing)}"
         )
+    if kind == "worker" and SETTINGS.agents.worker_keys and not chosen.HIDES_KEYS:
+        raise FactoryError(f"{name!r} cannot hide worker_keys from the container")
     return chosen, model or chosen.MODELS[0]
 
 
@@ -77,13 +79,14 @@ def read(path: str):
 class Task:
     """One task on its way to a merge, or to the owner."""
 
-    def __init__(self, title: str, text: str, worker: Bot, reviewer: Bot):
+    def __init__(self, title: str, text: str, worker: Bot, reviewer: Bot, token: str = ""):
         self.title, self.text, self.repo = title, text, worker.repo
         run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
         self.branch = f"factory-agent/{run}-{attempt}"
         self.link = f"{os.environ['GITHUB_SERVER_URL']}/{self.repo}/actions/runs/{run}"
         self.bots = {"worker": worker, "reviewer": reviewer}
         self.platforms = {kind: platform(kind) for kind in self.bots}
+        self.keys = worker_keys(token)
         self.agents = []
         # The commit that was checked last, what changes in its lockfiles, and if the tests passed
         self.commit, self.moves, self.passed = None, None, False
@@ -157,7 +160,9 @@ class Task:
     def start(self, kind: str, commit: str, title: str, text: str):
         cents = self.cents_for(None)
         run, model = self.platforms[kind]
-        agent = run(kind, self.bots[kind], commit, title, text, cents, model)
+        # Never the reviewer, and a platform that cannot hide keys does not have to know of them.
+        more = {"keys": self.keys} if kind == "worker" and self.keys else {}
+        agent = run(kind, self.bots[kind], commit, title, text, cents, model, **more)
         self.agents.append(agent)
         return agent
 
@@ -403,8 +408,9 @@ def main() -> int:
             Bot(repo, os.environ[f"{app}_CLIENT_ID"], os.environ.pop(f"{app}_PRIVATE_KEY"))
             for app in ("FACTORY_APP", "REVIEWER_APP")
         ]
+        token = os.environ.pop("OP_SERVICE_ACCOUNT_TOKEN", "")
         github.report(f"## {title}\n\n{os.environ['TASK']}")
-        with contextlib.closing(Task(title, os.environ["TASK"], *bots)) as task:
+        with contextlib.closing(Task(title, os.environ["TASK"], *bots, token)) as task:
             claude_gha.TOKEN = os.environ.pop(claude_gha.KEY, "")  # for the same reason
             github.report(task.run())
     except Exception as error:  # Nobody watches these runs, so the last step opens an issue.
