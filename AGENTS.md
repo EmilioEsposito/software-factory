@@ -9,8 +9,14 @@ code cannot show, for people and for coding agents.
   anything about a private repository. Tests and examples use invented names.
 - Nothing in the code, the prompts or the workflows may name a repository that uses the factory, its
   folders or its services. That belongs in its settings.
-- Every repository that uses this names one commit. Never rewrite the history of `main`, because the
-  commit would be gone and nothing would run there.
+- **A merge to `main` is live.** The repositories that use this run `main`, with the keys of their
+  bots, from their next run on. There is no version to raise there.
+- Their workflows and settings have to fit the code at every moment, or nothing runs there. A new
+  required input, secret, permission or setting, or a renamed one, breaks them. So first accept both
+  the old and the new form here, then change each repository, and then remove the old form. Prepare
+  all of these pull requests together, and link them.
+- If a change breaks something, revert it on `main` first and look for the cause afterwards.
+- Never rewrite the history of `main`, because a repository may still name one of its commits.
 - The tests are the only review that a routine update gets. Loosening a check in `src/checks.py` or
   `src/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
 - Editing a file in `src/prompts` changes what the agents do. Treat it as a change to the code.
@@ -19,8 +25,8 @@ code cannot show, for people and for coding agents.
 
 - A job that runs a package manager gets no secret and no permission to write. A package can run
   code while it is installed.
-- The jobs that hold a key check out this repository at the commit that the caller chose
-  (`job.workflow_sha`), so the code cannot change between a review and the run.
+- The jobs that hold a key check out this repository at the commit that the run started with
+  (`job.workflow_sha`), so all jobs of a run use the same code, also when `main` moves.
 - Pass values through `env`, never with `${{ }}` inside `run`, where a value could be a command.
 - Name each action by its full commit. Some repositories refuse to run anything else.
 - `example` has to keep working with the shared workflows. The tests compare the two.
@@ -48,5 +54,5 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-The tests cannot show that GitHub accepts a workflow, or what an agent does with a new prompt. After
-such a change, move one repository to the new commit first and look at its next run.
+The tests cannot show that GitHub accepts a workflow, or what an agent does with a new prompt. Before
+you merge such a change, let one repository's workflow name its commit, and look at that run.
