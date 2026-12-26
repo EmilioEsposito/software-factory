@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import sys
 import textwrap
 import urllib.parse
@@ -90,6 +91,8 @@ class Task:
         self.agents = []
         # The commit that was checked last, what changes in its lockfiles, and if the tests passed
         self.commit, self.moves, self.passed = None, None, False
+        # What the last review says, and about which commit
+        self.verdict, self.reviewed = None, None
         # If the worker added to an older pull request, the last commit from before this task
         self.earlier = None
 
@@ -128,7 +131,7 @@ class Task:
         if self.commit not in (None, pull["head"]["sha"]):
             reasons.append("it has a newer commit, which nobody checked")
         self.on_github("worker", "pr", "ready", link)
-        return self.ask_owner(link, reasons) if reasons else self.merge(link)
+        return self.ask_owner(pull, reasons) if reasons else self.merge(link)
 
     def get_approval(self, worker, stopped: str) -> list[str]:
         """Send each problem back to the worker, until the tests pass and the reviewer approves.
@@ -170,7 +173,9 @@ class Task:
         """What this agent may cost in total, so that the whole task stays below its limit."""
         cents = MAX_DOLLARS * 100 - sum(a.cents() for a in self.agents if a is not agent)
         if cents <= (agent.cents() if agent else 0):
-            raise FactoryError(f"this task has used up its ${MAX_DOLLARS}")
+            raise FactoryError(
+                f"this task has used up its ${MAX_DOLLARS}, for the worker and all reviews together"
+            )
         return cents
 
     def close(self) -> None:
@@ -203,11 +208,22 @@ class Task:
         pulls = [p for p in pulls if not github.is_upgrade(p["title"])]
         if not pulls or github.is_upgrade(self.title):
             return ""
+        # The worker cannot read these on GitHub.
+        named = {int(n) for n in re.findall(r"(?:#|/pull/)(\d+)\b", f"{self.title} {self.text}")}
+        reviews = "".join(
+            f"\n\n# The reviews of {p['number']} so far\n\n{said}"
+            for p in pulls
+            if p["number"] in named and (said := self.discussion(p["number"]))
+        )
         listed = [f"- {p['number']}, branch `{p['head']['ref']}`: {p['title']}" for p in pulls]
         return (
-            "\n\nThese pull requests of yours are still open. Your instructions say when a change "
-            "belongs in one of them. Then push to its branch, and open no other.\n\n"
-        ) + "\n".join(listed)
+            (
+                "\n\nThese pull requests of yours are still open. Your instructions say when a change "
+                "belongs in one of them. Then push to its branch, and open no other.\n\n"
+            )
+            + "\n".join(listed)
+            + reviews
+        )
 
     def follow(self, worker, before: list[dict]) -> None:
         """If the worker added its change to an older pull request, go on with that one."""
@@ -311,6 +327,7 @@ class Task:
         stopped = reviewer.finish()
         if not (reviews := self.reviews_of(number)[known:]):
             return [f"the reviewer submitted no review ({stopped}): {reviewer.last_words()}"]
+        self.verdict, self.reviewed = reviews[-1]["state"], self.commit
         if reviews[-1]["state"] == "CHANGES_REQUESTED":
             asked = self.discussion(number, only=reviews[-1]["id"])
             raise Problem("The reviewer asks for changes.", asked)
@@ -354,8 +371,26 @@ class Task:
 
     # The end
 
-    def ask_owner(self, link: str, reasons: list[str]) -> str:
-        """Tell the owner on the pull request that it is their turn, and why."""
+    def state(self, newest: str) -> str:
+        """Whether the change is ready, for the start of the comment."""
+        if self.verdict and self.reviewed != newest:
+            return "**Not ready to merge.** The reviewer has not seen the newest commit."
+        match self.verdict:
+            case "APPROVED":
+                return "**Ready for you.** The tests passed, and the reviewer approved it."
+            case "CHANGES_REQUESTED":
+                return (
+                    "**Not ready to merge.** The tests passed, but the reviewer asked for changes "
+                    "that nobody has made yet."
+                )
+            case None:
+                return "**Not ready to merge.** Nobody has reviewed it."
+        return "**You decide.** The tests passed, but the reviewer did not approve it."
+
+    def ask_owner(self, pull: dict, reasons: list[str]) -> str:
+        """Tell the owner on the pull request how far it is, why it waits, and what they can do."""
+        link, number = pull["html_url"], pull["number"]
+        start = f"{os.environ['GITHUB_SERVER_URL']}/{self.repo}/actions/workflows/{github.AGENT}"
         why = "\n".join(f"- {reason}" for reason in reasons)
         changes = "What changes in the lockfiles was not checked."
         if self.moves is not None:
@@ -363,13 +398,19 @@ class Task:
             changes = f"What changes in the lockfiles at {self.commit}:\n\n```text\n{moves}\n```"
         also = f"It now has another change, too: {self.title}. " if self.earlier else ""
         text = (
-            f"@{SETTINGS.owner}, please merge or close this one. {also}It waits for you because:\n\n"
-            f"{why}\n\n"
-            f"{changes}\n\n[Continue with Claude]({self.session(link)}) opens a session with this "
-            f"change, which starts when you send it. [What the agents did]({self.link})"
+            f"@{SETTINGS.owner}, {self.state(pull['head']['sha'])}\n\n"
+            f"{also}The agents have stopped, and it waits for you because:\n\n{why}\n\n"
+            "You can:\n\n"
+            "- **Merge it**, if you agree with the change as it is.\n"
+            f"- **Let the agents go on.** [Start a task]({start}) such as `Do what the review of "
+            f"#{number} asks for`. It gets ${MAX_DOLLARS} of its own.\n"
+            f"- **Talk it over.** [Continue with Claude]({self.session(link)}) opens a session with "
+            "this change, which starts when you send it.\n"
+            "- **Close it**, if you do not want the change.\n\n"
+            f"{changes}\n\n[What the agents did]({self.link})"
         )
         self.on_github("reviewer", "pr", "comment", link, "--body", text)
-        reviewers = f"repos/{self.repo}/pulls/{link.rsplit('/', 1)[1]}/requested_reviewers"
+        reviewers = f"repos/{self.repo}/pulls/{number}/requested_reviewers"
         self.on_github("reviewer", "api", reviewers, "-f", f"reviewers[]={SETTINGS.owner}")
         return f"{link} waits for the owner because:\n\n{why}"
 

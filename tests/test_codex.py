@@ -57,6 +57,7 @@ class OpenAI:
         self.turns: list[dict] = [{"status": "completed"}]
         self.container = "connected"
         self.spend = {"consumed": 41}
+        self.usage = None
 
     def answer(self, method: str, path: str, body: dict) -> dict:
         self.requests.append((method, path, body))
@@ -90,7 +91,8 @@ class OpenAI:
     def session(self, found: dict) -> dict:
         place = {"type": "openai_hosted", "id": "environment_1"}
         spend = {"limit": self.created()["spend_control"]["limit"], **self.spend}
-        return {"id": "session_1", "environment": place, "spend_control": spend, **IDLE, **found}
+        known = {"id": "session_1", "environment": place, "usage": self.usage}
+        return {**known, "spend_control": spend, **IDLE, **found}
 
     def created(self) -> dict:
         (body,) = self.sent("/agents/sessions")
@@ -273,12 +275,27 @@ def test_a_reviewer_that_takes_too_long_is_stopped(openai, hub, monkeypatch):  #
     assert "time ran out" in asked_owner(hub)
 
 
-def test_an_unknown_cost_counts_as_all_that_was_allowed(openai, hub, cloud):  # noqa: F811
+@pytest.mark.parametrize(("consumed", "cost"), [(None, "0.60"), (57, "0.58")])
+def test_the_tokens_show_the_cost_when_openai_does_not(openai, hub, capsys, consumed, cost):  # noqa: F811
+    openai.spend = {"consumed": consumed}
+    openai.usage = {
+        "input_tokens": 440_000,
+        "input_tokens_details": {"cached_tokens": 400_000},
+        "output_tokens": 1_000,
+        "output_tokens_details": {"reasoning_tokens": 500},
+        "total_tokens": 441_000,
+    }
+    assert factory_agent.main() == 0
+    assert f"The reviewer stopped: done. Cost: ${cost}" in capsys.readouterr().out
+
+
+def test_an_unknown_cost_counts_as_all_that_was_allowed(openai, hub, cloud, capsys):  # noqa: F811
     """The worker then gets no more money, because the task could go over its limit."""
     openai.spend = {"consumed": None}
     openai.act = hub.submits("CHANGES_REQUESTED", ("app.py", 1, "No."))
     assert factory_agent.main() == 0
-    assert "- this task has used up its $5\n" in asked_owner(hub)
+    assert "- this task has used up its $5, for the worker" in asked_owner(hub)
+    assert "OpenAI does not say what the reviewer cost" in capsys.readouterr().out
 
 
 def test_nothing_runs_without_a_limit(openai, hub):  # noqa: F811

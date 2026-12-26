@@ -11,6 +11,7 @@ a running container never gets a new one.
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import tempfile
 import time
@@ -100,7 +101,10 @@ class Agent:
     """A reviewer, at work in its container."""
 
     ROLES = ("reviewer",)
-    MODELS = ("gpt-6.3-astra", "gpt-6.2-sol")
+    # What a million tokens cost in cents: new input with its place in the cache, input from the
+    # cache, and output. https://developers.openai.com/api/docs/pricing
+    PRICES = {"gpt-6.3-astra": (1000, 40, 4000), "gpt-6.2-sol": (250, 10, 1000)}
+    MODELS = tuple(PRICES)
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
     HIDES_KEYS = False
 
@@ -182,13 +186,29 @@ class Agent:
         return "time ran out"
 
     def cents(self) -> int:
-        """What it cost. While OpenAI does not know, count all that it was allowed to cost."""
+        """What it cost. OpenAI can leave that out for minutes, but its tokens show it too.
+
+        Without both, count all that it was allowed to cost, so the task stays below its limit.
+        """
 
         def known():
-            return self.client.beta.agents.sessions.retrieve(self.id).spend_control.consumed
+            session = self.client.beta.agents.sessions.retrieve(self.id)
+            if session.spend_control.consumed is not None:
+                return session.spend_control.consumed + 1  # OpenAI leaves out a part of a cent
+            if not (used := session.usage) or not used.total_tokens:
+                return None
+            cached = used.input_tokens_details.cached_tokens
+            tokens = (used.input_tokens - cached, cached, used.output_tokens)
+            prices = self.PRICES[self.model]
+            return math.ceil(sum(n * p for n, p in zip(tokens, prices, strict=True)) / 1e6)
 
-        spent = github.wait_for(known, minutes=2)
-        return self.limit if spent is None else spent + 1  # OpenAI leaves out a part of a cent
+        if (spent := github.wait_for(known, minutes=2)) is not None:
+            return spent
+        github.report(
+            f"OpenAI does not say what the {self.kind} cost, so it counts as all that it was allowed "
+            f"to cost: ${self.limit / 100:.2f}"
+        )
+        return self.limit
 
     def last_message(self) -> str:
         for item in self.client.beta.agents.sessions.items.list(self.id, order="desc"):
