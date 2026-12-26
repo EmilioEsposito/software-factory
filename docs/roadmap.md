@@ -12,6 +12,8 @@ describe private repositories.
 
 - [A label gives an issue to the agents](issue_task.md).
 - [A scorecard](scorecard.md) shows how well the factory does.
+- [Risk ratings](risk.md) collect what the factory needs to know before code can merge alone. They only
+  observe.
 
 ## Next
 
@@ -26,7 +28,7 @@ describe private repositories.
 | What | Wait until |
 | --- | --- |
 | A mistake that reviewers catch twice becomes a rule or a test | There are more reviews to learn from |
-| Small code changes merge without the owner, starting with tests and docs | The scorecard shows which kinds of change need no fix |
+| Some code changes merge without the owner. [The ratings](risk.md) find out which | The ratings keep ranking trouble above the rest, and the owner says yes |
 
 ## Ideas, not decided
 

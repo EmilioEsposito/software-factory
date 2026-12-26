@@ -144,7 +144,7 @@ def test_the_proof_that_the_worker_is_told_to_write_is_found():
 def test_what_happened_before_the_merge(answers, before, approved, changes):
     pull = {
         **{"number": 9, "title": "A blue door; A red one", "body": "It is blue."},
-        **{"html_url": "link", "user": WORKER, "head": {"ref": "factory-agent/1-1"}},
+        **{"html_url": "link", "user": WORKER, "head": {"ref": "factory-agent/1-1", "sha": "b"}},
         **{"created_at": "2026-01-05T08:00:00Z", "merged_at": "2026-01-05T12:00:00Z"},
         **{"closed_at": "2026-01-05T12:00:00Z", "merge_commit_sha": "abc"},
     }
@@ -153,7 +153,7 @@ def test_what_happened_before_the_merge(answers, before, approved, changes):
         "pulls/9": {"merged_by": OWNER},
         "pulls/9/files": [{"filename": "door.py"}],
         "pulls/9/reviews": [
-            {"id": place, "state": state, "user": who, "body": ""}
+            {"id": place, "state": state, "user": who, "body": "", "commit_id": "ab"[place // 2]}
             for place, (state, who) in enumerate(reviews)
         ],
         "issues/9/timeline": [
@@ -183,7 +183,7 @@ def test_what_happened_before_the_merge(answers, before, approved, changes):
         **{"outcome": "merged", "kind": "code", "title": "A blue door", "by_factory": False},
         **{"tries": 2, "fixes": 1, "dollars": 1.5, "hours_waited": 2.0, "answer": "yes"},
         **{"asked_for_changes": changes, "approved": approved, "owner_edits": 1, "asked": True},
-        "owner_said": ["Why blue?"],
+        **{"owner_said": ["Why blue?"], "newest": "b", "sent_back": ["a", "b"][:changes]},
     }
     assert {name: found[name] for name in expected} == expected
 

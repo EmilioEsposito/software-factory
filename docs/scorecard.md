@@ -14,6 +14,8 @@ and with it the cost, so keep a copy of that if you want to compare over a longe
 
 The report can name things from a private repository. Do not put it into a public one.
 
+`--ratings <file>` adds [what an AI guessed about the risk](risk.md) of each change.
+
 ## What it measures
 
 | Measure | What counts | What it cannot show |
