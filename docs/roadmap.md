@@ -10,7 +10,7 @@ describe private repositories.
 
 ## Works now
 
-- [A label gives an issue to the agents](issue_task.md). It has not run on a real issue yet.
+- [A label gives an issue to the agents](issue_task.md).
 - [A scorecard](scorecard.md) shows how well the factory does.
 
 ## Next
