@@ -1,6 +1,7 @@
 """Offline checks for the workflow that takes a task to a merge with two AI agents."""
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -397,7 +398,14 @@ class GitHub:
             return {"behind_by": behind, "merge_base_commit": {"sha": base}}
         path = re.sub("^pulls/[89]", "pull", path)
         known = {"pull/reviews": self.reviews, "pull/comments": self.comments}
-        return {**known, "pull": {"merged": False}}[path]
+        return {**known, "pull": {"merged": False, "mergeable": self.mergeable()}}[path]
+
+    def mergeable(self) -> bool:
+        with contextlib.suppress(FactoryError):
+            for pull in self.pulls:  # none if somebody closed it
+                self.git("merge-tree", "--write-tree", pull["branch"], "main")
+            return True
+        return False
 
     def update_branch(self, branch: str, expected: str) -> str:
         if self.git("rev-parse", branch) != expected:
@@ -413,10 +421,9 @@ class GitHub:
         assert self.decision == "APPROVED" and fields["merge_method"] == "squash"
         if commit != self.git("rev-parse", BRANCH):
             raise FactoryError("Head branch was modified.\nReview and try the merge again.")
-        if self.git("rev-list", "--count", f"{commit}..main") != "0":
-            raise FactoryError("the head branch is not up to date with the base branch")
         message = ("-m", fields["commit_title"], "-m", fields["commit_message"])
-        made = self.git("commit-tree", f"{commit}^{{tree}}", "-p", "main", *message)
+        tree = self.git("merge-tree", "--write-tree", "main", commit)
+        made = self.git("commit-tree", tree, "-p", "main", *message)
         self.git("update-ref", "refs/heads/main", made)
         return json.dumps({"merged": True, "sha": made})
 
@@ -970,11 +977,24 @@ def test_a_package_can_need_the_owner(cloud, hub, agree):
     assert "```text\npyjwt 1.0.0 → removed\n```" in text
 
 
-def test_a_newer_main_is_tested_and_reviewed_again(cloud, hub, agree):
+def test_a_newer_main_that_does_not_clash_costs_nothing(cloud, hub, agree):
     def somebody_merges():
         hub.push({"other.py": "x = 1\n"}, "main")
         return "success"
 
+    hub.tests = [somebody_merges]
+    assert factory_agent.main() == 0
+    assert len(hub.tested) == len(cloud.messages(1)) == 1
+    assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
+    assert hub.git("show", "main:other.py") == "x = 1"
+
+
+def test_new_lockfiles_on_both_sides_are_tested_and_reviewed_again(cloud, hub, agree, monkeypatch):
+    def somebody_merges():
+        hub.push({"other.py": "x = 1\n"}, "main")
+        return "success"
+
+    monkeypatch.setattr(lockfiles, "changed", lambda base, commit: {"uv.lock"})
     hub.tests = [somebody_merges, "success"]
     cloud.turns["reviewer"].append(hub.submits("APPROVED"))
     assert factory_agent.main() == 0
@@ -984,15 +1004,16 @@ def test_a_newer_main_is_tested_and_reviewed_again(cloud, hub, agree):
     assert hub.git("show", "main:other.py") == "x = 1"
 
 
-def test_a_main_that_keeps_moving_goes_to_the_owner(cloud, hub, agree):
+def test_a_main_that_keeps_clashing_goes_to_the_owner(cloud, hub, agree, monkeypatch):
     def somebody_merges():
         hub.push({"other.py": f"x = {len(hub.tested)}\n"}, "main")
         return "success"
 
+    monkeypatch.setattr(lockfiles, "changed", lambda base, commit: {"uv.lock"})
     hub.tests = [somebody_merges]
     cloud.turns["reviewer"] *= 3
     assert factory_agent.main() == 0
-    assert "- main moved three times during the tests and the review\n" in asked_owner(hub)
+    assert "- main clashed with the change three times\n" in asked_owner(hub)
 
 
 def test_a_conflict_with_main_goes_to_the_worker(cloud, hub, agree):

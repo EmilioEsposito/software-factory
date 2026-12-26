@@ -29,6 +29,7 @@ import claude
 import claude_gha
 import codex
 import github
+import lockfiles
 from agents import DONE, Bot, Platform, worker_keys
 from checks import Problem, check_change, check_tests, shortened
 from settings import SETTINGS, FactoryError
@@ -257,23 +258,42 @@ class Task:
         self.on_github("worker", "api", "-X", "PATCH", path, *new)
 
     def check(self, pull: dict) -> list[str]:
-        """Check, test and review the newest commit on top of the newest main.
+        """Check, test and review the newest commit.
+
+        A branch that is only behind main stays as it is, because an update would cancel the
+        approval and pay for the tests and the review again.
 
         Return any reasons why the owner has to decide.
         """
         self.commit = pull["head"]["sha"]
         for _ in range(3):
             self.moves, self.passed = None, False
-            if self.compare(self.commit)[0]:
+            if self.clashes(pull):
                 self.commit = self.add_new_main(pull)
             _, base = self.compare(self.commit)
             self.moves, reasons = check_change(base, self.commit)
             check_tests(self.repo, self.commit)
             self.passed = True
             reasons += self.review(pull, base)
-            if reasons or not self.compare(self.commit)[0]:
+            if reasons or not self.clashes(pull):
                 return reasons
-        raise FactoryError("main moved three times during the tests and the review")
+        raise FactoryError("main clashed with the change three times")
+
+    def clashes(self, pull: dict) -> bool:
+        """Whether what is new on main can break this change, so that it needs the newest main.
+
+        That is a conflict, or new lockfiles on both sides: Git can combine those without a conflict
+        into one that no package manager would write.
+        """
+        behind, base = self.compare(self.commit)
+        if not behind:
+            return False
+        path = f"repos/{self.repo}/pulls/{pull['number']}"
+        # GitHub says null until it has tried the merge.
+        if github.wait_for(lambda: read(path)["mergeable"], minutes=2) is False:
+            return True
+        ours, theirs = (lockfiles.changed(base, at) for at in (self.commit, github.main_commit()))
+        return bool(ours & theirs)
 
     def compare(self, commit: str) -> tuple[int, str]:
         """How many commits of main the branch lacks, and the newest one that it has."""

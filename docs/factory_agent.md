@@ -133,6 +133,13 @@ Code decides about the files, the settings and the packages, without AI. The rev
 reasons to wait. The lists start strict. When its reviews of one kind of change keep matching the
 owner's opinion, take that kind off the list.
 
+## When `main` moves
+
+A branch that is only behind `main` stays as it is. An update would cancel the approval, and pay for
+the tests and the review again. The program adds the newest `main` in two cases: GitHub reports a
+conflict, or both sides changed the same lockfile. Two changes that only break together are left
+to the tests on `main`, which run after each merge. The program waits for them and reports a failure.
+
 ## Several pull requests at once
 
 Pull requests can wait for the owner while the work goes on. For each new error from production, or

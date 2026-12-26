@@ -96,7 +96,7 @@ def finished_tests(repo: str, sha: str) -> dict | None:
 def merge(repo: str, pull: str, sha: str, subject: str, body: str, token: str) -> str:
     """Squash the tested commit into main, and return the new commit there.
 
-    GitHub refuses it if main has moved, or if the branch has another commit by now.
+    GitHub refuses it if main conflicts with it, or if the branch has another commit by now.
     """
     number = pull.rsplit("/", 1)[1]
     path = f"repos/{repo}/pulls/{number}"
