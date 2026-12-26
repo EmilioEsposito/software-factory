@@ -39,6 +39,7 @@ import factory_agent
 import github
 import lockfiles
 import read_keys
+import scorecard
 from settings import FOLDER, SETTINGS, FactoryError, Hold
 
 TITLE, TASK = "Upgrade `webby` to 2.0.0", "Move it, and change the code."
@@ -770,6 +771,28 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
         "(https://github.com/owner/repo/actions/workflows/"
     )
     assert "review of #9 asks for`. It gets $5 of its own." in text
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_the_owner_is_asked_if_looking_was_worth_it(cloud, hub, agree, monkeypatch, known):
+    """Only about what the reviewer approved. A reminder that fails must not lose the comment."""
+
+    def unanswered(repo, worker):
+        assert (repo, worker) == ("owner/repo", WORKER)
+        return [7, 8] if known else 1 / 0
+
+    monkeypatch.setattr(scorecard, "unanswered", unanswered)
+    monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
+    assert factory_agent.main() == 0
+    text = asked_owner(hub)
+    assert scorecard.QUESTION in text and ("missing on #7, #8." in text) == known
+
+
+def test_the_owner_is_not_asked_about_what_nobody_approved(cloud, hub):
+    cloud.turns["worker"] = [hub.works(UPGRADE)]
+    cloud.turns["reviewer"] = [hub.submits("COMMENTED")]
+    assert factory_agent.main() == 0
+    assert scorecard.QUESTION not in asked_owner(hub)
 
 
 def test_an_old_review_is_no_answer(cloud, hub):

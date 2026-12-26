@@ -1,0 +1,221 @@
+"""Offline checks for the program that shows how well the factory does."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+import github
+import scorecard
+from settings import SETTINGS
+
+WORKER, REVIEWER = {"login": "worker-bot[bot]"}, {"login": "reviewer-bot[bot]"}
+OWNER = {"login": SETTINGS.owner}
+ASKED = {"id": 5, "user": REVIEWER, "body": f"Ready.\n\n{scorecard.QUESTION} React."}
+AT = "2026-01-05T08:00:00Z "
+SESSION = "https://platform.claude.com/workspaces/w/agents/sessions/s"
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """What GitHub's API says for each path. A path that is missing here stops the test."""
+    known = {}
+
+    def run(*command):
+        assert command[:2] == ("gh", "api") and len(command) == 3, "it may only read"
+        path = re.sub(r"[?&]per_page=100&page=1$", "", command[2])
+        return json.dumps(known[path.removeprefix("repos/o/r/")])
+
+    monkeypatch.setattr(github, "run", run)
+    return known
+
+
+def log(*lines: str) -> str:
+    return "\n".join(AT + line for line in lines)
+
+
+# --- The owner's answer ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reactions", "expected"),
+    [
+        ([], None),
+        ([(OWNER, "+1")], "yes"),
+        ([(OWNER, "-1")], "no"),
+        ([(OWNER, "+1"), (OWNER, "-1")], "no"),  # trouble came later
+        ([(OWNER, "heart")], None),
+        ([({"login": "a-stranger"}, "+1"), (REVIEWER, "+1")], None),
+    ],
+)
+def test_only_the_owners_thumb_is_an_answer(answers, reactions, expected):
+    answers["issues/comments/5/reactions"] = [
+        {"user": user, "content": content} for user, content in reactions
+    ]
+    assert scorecard.answer("o/r", [ASKED]) == expected
+
+
+def test_a_strangers_copy_of_the_question_does_not_count(answers):
+    assert scorecard.answer("o/r", [{**ASKED, "user": {"login": "a-stranger"}}]) is None
+
+
+def test_the_reminder_names_merged_changes_without_an_answer(answers):
+    pulls = [(1, WORKER, "x"), (2, WORKER, None), (3, OWNER, "x"), (4, WORKER, "x")]
+    answers["pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"] = [
+        {"number": number, "user": user, "merged_at": at} for number, user, at in pulls
+    ]
+    answers["issues/1/comments"] = [ASKED]
+    answers["issues/4/comments"] = [{**ASKED, "body": "From before the question."}]
+    answers["issues/comments/5/reactions"] = []
+    assert scorecard.unanswered("o/r", WORKER["login"]) == [1]
+
+
+# --- One run -----------------------------------------------------------------
+
+
+def test_a_run_tells_what_it_cost_and_how_often_it_went_back():
+    found = scorecard.read_try(
+        log(
+            "The worker stopped: done. Cost: $9.00",  # the text of a task comes first
+            f"The worker is at work: {SESSION}",
+            "The worker stopped: done. Cost: $1.10",
+            "Its pull request: https://github.com/o/r/pull/9",
+            "The reviewer is at work with Claude Code in this job: Review: A blue door",
+            "The reviewer stopped: done. It used the Claude plan. At the API, up to $0.58",
+            "The worker stopped: done. Cost: $1.25",
+        )
+    )
+    expected = {"dollars": 2.35, "on_plan": 0.58, "fixes": 1, "pull": 9, "end": "done"}
+    assert found == {**expected, "known": True, "why": None}
+
+
+def test_a_cost_that_openai_did_not_say_is_no_price():
+    lines = [f"The worker is at work: {SESSION}", "The worker stopped: done. Cost: $0.78"]
+    reviewer = "The reviewer is at work on Codex, in session `s`"
+    guess = [*lines, reviewer, "The reviewer stopped: done. Cost: $7.22"]
+    price = [*lines, reviewer, "The reviewer stopped: done. Cost: $0.36"]
+    found = [scorecard.read_try(log(*some)) for some in (guess, price)]
+    assert [(one["dollars"], one["known"]) for one in found] == [(0.78, False), (1.14, True)]
+
+
+@pytest.mark.parametrize(
+    ("line", "end"),
+    [
+        ("**Stopped:** BadRequestError at codex.py:135: too large", "the factory broke"),
+        ("**Stopped:** no pull request (done): I could not", "stopped early"),
+        ("Nothing to do: it is fixed already", "nothing to do"),
+    ],
+)
+def test_a_mistake_of_ours_is_not_the_agents(line, end):
+    assert scorecard.read_try(log(f"The worker is at work: {SESSION}", line))["end"] == end
+
+
+def test_a_run_without_a_log_does_not_look_free():
+    assert scorecard.read_try("")["known"] is False
+
+
+# --- One pull request --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("branch", "files", "expected"),
+    [
+        ("dependency-factory/1", ["uv.lock"], "routine update"),
+        ("factory-agent/1-1", ["uv.lock", "api/pyproject.toml"], "versions only"),
+        ("factory-agent/1-1", ["docs/a.md", "api/tests/test_a.py"], "tests and docs"),
+        ("factory-agent/1-1", ["uv.lock", "api/main.py"], "upgrade with code"),
+        ("factory-agent/1-1", ["api/main.py", "api/tests/test_a.py"], "code"),
+    ],
+)
+def test_the_files_decide_the_kind(branch, files, expected):
+    assert scorecard.kind(branch, files) == expected
+
+
+def test_the_proof_that_the_worker_is_told_to_write_is_found():
+    text = (Path(scorecard.__file__).parent / "prompts/worker.md").read_text()
+    assert len(scorecard.proof(text[text.index("## Validation") :])) == 2
+    assert scorecard.proof("It works.") == []
+
+
+def test_what_happened_before_the_merge(answers):
+    pull = {
+        **{"number": 9, "title": "A blue door; A red one", "body": "It is blue."},
+        **{"html_url": "link", "user": WORKER, "head": {"ref": "factory-agent/1-1"}},
+        **{"created_at": "2026-01-05T08:00:00Z", "merged_at": "2026-01-05T12:00:00Z"},
+        **{"closed_at": "2026-01-05T12:00:00Z", "merge_commit_sha": "abc"},
+    }
+    reviews = [("CHANGES_REQUESTED", REVIEWER), ("COMMENTED", WORKER), ("DISMISSED", REVIEWER)]
+    answers |= {
+        "pulls/9": {"merged_by": OWNER},
+        "pulls/9/files": [{"filename": "door.py"}],
+        "pulls/9/reviews": [{"state": state, "user": who, "body": ""} for state, who in reviews],
+        "pulls/9/comments": [{"user": OWNER, "body": "Why?"}],
+        "pulls/9/commits": [
+            {"author": WORKER, "parents": [1]},
+            {"author": OWNER, "parents": [1]},
+            {"author": OWNER, "parents": [1, 2]},  # only brings the newest main
+        ],
+        "issues/9/comments": [{**ASKED, "created_at": "2026-01-05T10:00:00Z"}],
+        "issues/comments/5/reactions": [{"user": OWNER, "content": "+1"}],
+    }
+    tries = [
+        {"branch": "factory-agent/1-1", "pull": None, "dollars": 1.0, "on_plan": 0, "fixes": 1},
+        {"branch": "factory-agent/2-1", "pull": 9, "dollars": 0.5, "on_plan": 0, "fixes": 0},
+        {"branch": "factory-agent/3-1", "pull": 8, "dollars": 7.0, "on_plan": 0, "fixes": 0},
+    ]
+    found = scorecard.read_pull("o/r", pull, tries)
+    expected = {
+        **{"outcome": "merged", "kind": "code", "title": "A blue door", "by_factory": False},
+        **{"tries": 2, "fixes": 1, "dollars": 1.5, "hours_waited": 2.0, "answer": "yes"},
+        **{"asked_for_changes": 1, "approved": True, "owner_edits": 1, "owner_words": 1},
+    }
+    assert {name: found[name] for name in expected} == expected
+
+
+# --- After the merge ---------------------------------------------------------
+
+
+def test_a_later_commit_counts_only_if_it_changes_the_same_lines(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def git(*command, day=1):
+        when = f"2026-01-{day:02}T08:00:00Z"
+        who = ("-c", "user.name=t", "-c", "user.email=t@t.invalid")
+        dates = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+        return github.run("git", *who, *command, env=dates)
+
+    def commit(title: str, text: str, day: int, name="door.py") -> str:
+        (tmp_path / name).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", title, day=day)
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q", "-b", "main")
+    first = commit("Start", "a\nb\nc\n", 1)
+    ours = commit("Paint it", "a\nBLUE\nc\n", 2)
+    commit("Another line", "a\nBLUE\nc\nd\n", 3)
+    commit("Another old line", "A\nBLUE\nc\nd\n", 4)
+    commit("Another file", "BLUE\n", 5, name="wall.py")
+    commit("Fix the paint", "A\nblue\nc\nd\n", 6)
+    commit("Too late", "A\n\nc\nd\n", 28)
+    found = scorecard.changed_later(ours, "2026-01-02T08:00:00+00:00")
+    assert [(one["title"], one["repair"]) for one in found] == [("Fix the paint", True)]
+    # Without the commit before it, Git would credit this one with every line.
+    assert scorecard.has_history(ours) and not scorecard.has_history(first)
+
+
+def test_the_report_gives_counts_and_no_percentages():
+    pull = {
+        **{"number": 9, "title": "A | B", "link": "link", "kind": "code", "outcome": "merged"},
+        **{"by_factory": False, "tries": 1, "fixes": 0, "approved": True, "owner_edits": 0},
+        **{"owner_words": 0, "hours_waited": 2.0, "dollars": 1.0, "on_plan": 0, "proof": []},
+        **{"failed_on_main": [], "changed_later": [], "watched": False, "clean": True},
+        **{"answer": None, "asked_for_changes": 0},
+    }
+    facts = {"repo": "o/r", "at": "now", "pulls": [pull], "tries": []}
+    text = scorecard.report(facts)
+    assert "| Merged cleanly | 1 of 1 |" in text and "days ago | 1 of 1 |" in text
+    assert "A \\| B" in text and "%" not in text
+    assert "0: none" in scorecard.report({**facts, "pulls": []})

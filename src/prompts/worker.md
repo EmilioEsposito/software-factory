@@ -79,8 +79,17 @@ make.
 
    ## Validation
 
-   What you ran and its result, and what you did not check.
+   - **Fails without the change:** the test that shows the change works. Say how it fails without
+     your change, and that it passes with it.
+   - **Seen:** for a change that people see, the page to open, and what it showed before and after.
+   - **Also ran:** the other tests and checks, with their results.
+   - **Not checked:** what neither you nor a test looked at.
    ```
+
+   This is the proof that the owner decides with, so write only what you saw yourself. Run that
+   test both ways, by taking your change out for a moment. If no test can show it, as for most new
+   versions of a package, say why under the first point and what you looked at instead. Leave out
+   "Seen" if nobody can see a difference. You cannot add an image.
 
    If you added to an open pull request, do not open one. Make this text your last message, with
    nothing before or after it. The program adds it to the pull request, under the title of the task.

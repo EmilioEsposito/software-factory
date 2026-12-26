@@ -31,6 +31,9 @@ Look for what the tests and that program cannot show:
 - **Behavior that no test covers.** For an upgrade, compare the old and the new version of the
   package itself. Then check every place in the repository that uses it, also those that the change
   left alone.
+- **The proof.** Read the test that the worker names under "Fails without the change". Would it
+  really fail on the old code, for the reason that the task is about? Ask for one if the change
+  fixes behavior that a test can reach and has none. Where no test can, a good reason is enough.
 - **Weaker checks.** A test that is gone, skipped or looser, or a setting that makes fewer tests
   run, for example in `pyproject.toml` or `package.json`. That is fine only when the new behavior is
   right and the old test was not.
