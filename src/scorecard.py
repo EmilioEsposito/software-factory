@@ -3,6 +3,7 @@
 
     python ../software-factory/src/scorecard.py            a report in Markdown
     python ../software-factory/src/scorecard.py --json     the same facts, for another program
+    python ... --ratings <file>                            either one, with what risk.py keeps
 
 It runs in the folder of a repository that uses the factory, reads with `gh`, and changes nothing.
 docs/scorecard.md says what each number means, and what it cannot show.
@@ -18,8 +19,10 @@ import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import github
+import risk
 from settings import SETTINGS, FactoryError
 
 DAYS = 14  # how long a merged change is watched for a later fix
@@ -242,6 +245,13 @@ def read_pull(repo: str, pull: dict, tries: list[dict]) -> dict:
         "tries": len(own),
         "fixes": sum(t["fixes"] for t in own),
         "asked_for_changes": said.count("changes_requested"),
+        "newest": pull["head"]["sha"],
+        # The commits that the reviewer found a fault in
+        "sent_back": [
+            r["commit_id"]
+            for r, what in zip(by_bot, said, strict=True)
+            if what == "changes_requested"
+        ],
         "approved": said[-1:] == ["approved"],
         "owner_edits": len(edits),
         "owner_said": words,
@@ -438,6 +448,8 @@ def report(facts: dict) -> str:
     ]
     if said:
         parts += ["## What the owner said", "\n".join(said)]
+    if "ratings" in facts:
+        parts += ["## What the risk ratings are worth", risk.report(facts)]
     broken = [f"- [{t['title']}]({t['link']}): {t['why'][:200]}" for t in tries if t["why"]]
     if ends["the factory broke"] or ends["stopped early"]:
         parts += ["## Runs that stopped", "\n".join(broken)]
@@ -495,6 +507,7 @@ def row(pull: dict) -> list:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Show how well the factory does here.")
     parser.add_argument("--json", action="store_true", help="print the facts and no report")
+    parser.add_argument("--ratings", type=Path, help="add the ratings in this file (docs/risk.md)")
     wanted = parser.parse_args()
     origin = github.run("git", "remote", "get-url", "origin")
     repo = re.search(r"([\w.-]+/[\w.-]+?)(\.git)?/?$", origin)[1]
@@ -502,6 +515,10 @@ def main() -> None:
         facts = collect(repo)
     except FactoryError as error:
         raise SystemExit(f"No report: {error}")
+    if wanted.ratings:
+        facts["ratings"] = risk.load(wanted.ratings)
+        for pull in facts["pulls"]:
+            pull["rating"] = risk.newest(facts["ratings"], pull["number"], pull["newest"])
     print(json.dumps(facts, indent=2) if wanted.json else report(facts))
 
 
