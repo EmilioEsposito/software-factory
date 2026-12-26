@@ -37,6 +37,7 @@ that tests and AI reviewers check, because a person who approves everything only
 | --- | --- |
 | A mistake that reviewers catch twice becomes a rule or a test | There are more reviews to learn from |
 | Some code changes merge without the owner. [The ratings](risk.md) find out which | The ratings keep ranking trouble above the rest, and the owner says yes |
+| The GitHub job reads the worker's keys from 1Password [without a stored token](https://www.1password.dev/brokered-access.md) | It can read vaults, not only Environments. It is a preview for the Business plan |
 
 ## Ideas, not decided
 
