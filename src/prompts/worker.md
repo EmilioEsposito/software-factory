@@ -116,6 +116,14 @@ different, show it before and after. A change that nobody can see needs none.
 - Take each view on a phone (390 pixels wide) and on a desktop (1280 pixels wide), from the real
   page in a browser. For "before", take your change out for a moment, as for the test. Show the same
   data and the same place both times, and cut to the part that matters.
+- Mark what changed, so that a person sees it at once: a thick box around it, with a label of a few words,
+  such as "New: buttons stay in view". On "before", mark the same place, with a dashed box if something
+  is missing there. Use one loud color that the page does not have, such as magenta `#e6007a`, with bold
+  white text of at least 18 pixels on it and a white edge around both. Mark at most three things, and
+  cover neither them nor the text beside them. If the two are meant to look the same, mark nothing and
+  say so under "Seen".
+- Draw the marks over the page in the browser, right before the picture, for example with Playwright's
+  `page.evaluate`. They never belong in the code, and they must not move anything on the page.
 - Only when something moves or takes several steps, save a short recording too, best as a `.gif`,
   which plays right in the pull request. A longer one can be `.webm` or `.mp4`.
 - At most 12 files, each below 10 MB. Show only made-up data, never a key, a sign-in link or a real

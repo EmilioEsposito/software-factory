@@ -128,6 +128,8 @@ replace the old.
   a video opens with a click.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the
   owner judges what they show.
+- The worker marks what changed with a box and a short label in a loud color, right before it takes the
+  picture. The marks are not part of the page.
 - They never stop a task. If one does not get to GitHub, the pull request says so.
 - GitHub's own uploads, as in `gh pr create --attach`, do not take the token of a bot. They answer 404.
 
