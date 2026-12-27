@@ -337,7 +337,9 @@ class Task:
         """Put the worker's screenshots into the pull request. The task goes on without them."""
         try:
             self.screenshots.add(
-                worker.files(), lambda *command: self.on_github("worker", "api", *command)
+                worker.files(),
+                pull["number"],
+                lambda *command: self.on_github("worker", "api", *command),
             )
             body = self.screenshots.put_into(pull["body"] or "")
             if body != (pull["body"] or ""):

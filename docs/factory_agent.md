@@ -127,16 +127,17 @@ replace the old.
 - They stay for good, so that an old pull request keeps its proof. Nothing in the factory deletes them, and
   no cleanup may delete a reference under `refs/screenshots/`: GitHub can drop the pictures without it.
   They do count toward the size of the repository on GitHub.
-- Everybody who can read the repository can see them. A picture and a `.gif` show in the pull request, and
-  a video opens with a click.
-- GitHub's phone app shows a question mark in place of a picture from a private repository. The browser on
-  the same phone shows it. The app most likely does not sign in to load the link.
+- The pull request shows a second copy, as an attachment of GitHub, because GitHub's phone app cannot load a
+  file from a private repository. A bot may attach files only through the preview of
+  [pull request artifacts](https://github.com/github/gh-pr-artifact). If GitHub refuses, the log says so,
+  and the pull request shows the files in the repository, which a browser can load.
+- Everybody who can read the repository can see them. A picture, a `.gif` and an attached video show in the
+  pull request.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the
   owner judges what they show.
 - The worker marks what changed with a box and a short label in a loud color, right before it takes the
   picture. The marks are not part of the page.
 - They never stop a task. If one does not get to GitHub, the pull request says so.
-- GitHub's own uploads, as in `gh pr create --attach`, do not take the token of a bot. They answer 404.
 
 ## Copies of the worker
 
