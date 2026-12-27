@@ -23,7 +23,7 @@ MARK = "Triage:"  # what the agent's list starts with, in its last message
 
 # What the agent can decide about an error, and what the table calls it.
 VERDICTS = {
-    "fixed": "Fixed",
+    "fixed": "Fix in another change",  # or in the agent's own pull request: see `decision`
     "next": "To fix next",
     "wait": "Wait and see",
     "ignore": "Nobody has to act",
@@ -31,12 +31,24 @@ VERDICTS = {
 }
 
 INTRO = """\
-What the factory's agents decided about each error of the last {days} days, the newest first. Only the \
-owner can open the links in the last column, which have the details. \
-[What the words mean](https://github.com/EmilioEsposito/software-factory/blob/main/docs/logfire_investigate.md#what-it-decides).
+What the factory's agents decided about each error in production, the newest first.
 
-A program rewrites this text, so an edit gets lost. Nothing here waits for you: that is in the \
-issue "Software factory needs help".
+**Settled** means that the agents leave an error alone for now. It does not mean that a fix is merged or \
+live. Each decision says when they look at the error again:
+
+- **Fix in #…:** when it happens again although that pull request is merged and live. The pull request \
+shows if it is merged. This table does not follow it.
+- **Fix in another change:** when it happens again although that change is live.
+- **Wait and see:** when it happens again.
+- **Nobody has to act:** when it gets much more frequent.
+- **You have to look:** not by themselves. It is in the issue "Software factory needs help".
+
+Not settled are **To fix next** and **Not decided yet**. The next session gets those.
+
+A row goes away {days} days after its last decision. If the error still happens then, it counts as new.
+
+[More about the decisions](https://github.com/EmilioEsposito/software-factory/blob/main/docs/logfire_investigate.md#what-it-decides). \
+Only the owner can open the links in the last column. A program rewrites this text, so an edit gets lost.
 
 | Error | Decision | Why | Last seen (UTC) | Details |
 | --- | --- | --- | --- | --- |
@@ -134,15 +146,19 @@ class Record:
         self.number, self.link = made["number"], made["html_url"]
 
     def row(self, name: str, entry: dict) -> str:
-        verdict = VERDICTS.get(entry.get("verdict"), "Not decided yet")
-        if entry.get("pull"):
-            verdict += f" in #{entry['pull']}"
         links = f"[error]({entry['trace']})"
         if entry.get("session"):
             links += f", [session]({entry['session']})"
         why = cell(entry["why"]) if entry.get("why") else ""
         last = entry["last"][:16].replace("T", " ")
-        return f"| {cell(name)} | {verdict} | {why} | {last} | {links} |"
+        return f"| {cell(name)} | {decision(entry)} | {why} | {last} | {links} |"
+
+
+def decision(entry: dict) -> str:
+    """What the table calls it. Nothing updates a row after a merge, so it says only where the fix is."""
+    if entry.get("verdict") == "fixed" and entry.get("pull"):
+        return f"Fix in #{entry['pull']}"
+    return VERDICTS.get(entry.get("verdict"), "Not decided yet")
 
 
 def is_open(entry: dict) -> bool:

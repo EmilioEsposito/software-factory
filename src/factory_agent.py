@@ -179,7 +179,8 @@ class Task:
             fix = pull["number"] if pull and verdict == "fixed" else None
             fixes = error["fixes"] + bool(fix)
             self.record.decide(error["name"], verdict, why, pull=fix, fixes=fixes, **known)
-            github.report(f"- {error['name']}: {triage.VERDICTS[verdict]}. {why}")
+            decided = triage.decision(self.record.entries[error["name"]])
+            github.report(f"- {error['name']}: {decided}. {why}")
         self.record.save()
         if ask := [
             f"{self.errors[number]['name']}: {why}"

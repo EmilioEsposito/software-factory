@@ -58,7 +58,7 @@
 <rect class="amber" x="8" y="390" width="304" height="66" rx="8"/>
 <text class="name" x="20" y="411">Issue “Errors from production”</text>
 <text x="20" y="429">The memory: a decision for each error</text>
-<text x="20" y="445">A settled error that comes back can open again</text>
+<text x="20" y="445">Settled: left alone unless it comes back</text>
 
 <path class="arrow" d="M32 504V458" marker-end="url(#tip)"/>
 <text x="42" y="485">Writes its decisions on the errors</text>
