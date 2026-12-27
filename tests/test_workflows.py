@@ -218,6 +218,17 @@ def test_githubs_list_shows_the_factorys_workflows_together(lane):
     assert SHARED[lane]["name"].startswith("factory-")
 
 
+def test_the_picture_in_the_readme_is_current():
+    """It is drawn by hand, so nothing else notices a new name or time."""
+    picture = (WORKFLOWS.parents[1] / "docs/workflows.svg").read_text()
+    for lane in LANES:
+        config = caller(lane)
+        assert f">{config['name']}</text>" in picture
+        for start in config["on"].get("schedule", []):
+            minute, hour, *_ = start["cron"].split()
+            assert f"{int(hour):02}:{int(minute):02}" in picture
+
+
 @pytest.mark.parametrize("lane", LANES)
 def test_the_example_calls_each_workflow_correctly(lane):
     """GitHub finds out only when a run starts, and then nothing runs."""

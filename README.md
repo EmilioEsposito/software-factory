@@ -15,24 +15,9 @@ the change and a second one reviews it. Two GitHub bots open, approve and merge 
 
 ## How the workflows fit together
 
-Each box in the middle is a workflow in GitHub Actions. Three of them look for work, and each hands it to
-the same one, `factory-agent`:
+Three workflows look for work, and each hands it to the same one, `factory-agent`:
 
-```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 20, 'rankSpacing': 45}}}%%
-flowchart TB
-  alerts([Every day:<br>Dependabot alerts]) --> dependencies[<b>factory-dependencies</b><br>a script, no AI]
-  logfire([Twice a day:<br>errors in Logfire]) --> errors[<b>factory-errors</b><br>a script, no AI]
-  label([The label factory<br>on an issue]) --> issues[<b>factory-issues</b><br>a script, no AI]
-  dependencies -- one upgrade that<br>needs new code --> agent
-  errors -- all open errors,<br>as one task --> agent
-  issues -- the text of<br>the issue --> agent
-  person([A person,<br>by hand]) -- any task --> agent
-  agent[<b>factory-agent</b><br>one AI writes the change,<br>another AI reviews it,<br>and the last job attaches<br>the screenshots]
-  dependencies -- routine updates,<br>when the tests pass --> main
-  agent --> pull[A pull request]
-  pull -- merged by the owner,<br>or by the reviewer if<br>the rules allow it --> main[main, then production]
-```
+<img src="docs/workflows.svg" width="480" alt="factory-dependencies, factory-errors, factory-issues or a person start factory-agent, which ends with a pull request. The table below says the same.">
 
 | Workflow | Starts | Passes on |
 | --- | --- | --- |

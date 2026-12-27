@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 664" width="480" role="img" aria-label="How the factory's workflows start each other">
+<style>
+  svg { --page: #fff; --text: #1f2328; --soft: #59636e; --line: #818b98;
+    --blue: #ddf4ff; --blue-edge: #54aeff; --gray: #f6f8fa; --gray-edge: #afb8c1;
+ --teal: #d2f5ee; --teal-edge: #3bb5a0;
+    --green: #dafbe1; --green-edge: #4ac26b; }
+  @media (prefers-color-scheme: dark) {
+    svg { --page: #0d1117; --text: #f0f6fc; --soft: #b1bac4; --line: #8b949e;
+      --blue: #0c2d6b; --blue-edge: #388bfd; --gray: #21262d; --gray-edge: #6e7681;
+ --teal: #0b4a42; --teal-edge: #2fa390;
+      --green: #0f4620; --green-edge: #2ea043; }
+  }
+  text { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--soft); }
+  .name { font-size: 14px; font-weight: 600; fill: var(--text); }
+  .step { font-size: 14px; fill: var(--text); text-anchor: middle; }
+  .blue { fill: var(--blue); stroke: var(--blue-edge); }
+  .gray { fill: var(--gray); stroke: var(--gray-edge); }
+  .teal { fill: var(--teal); stroke: var(--teal-edge); }
+  .green { fill: var(--green); stroke: var(--green-edge); }
+  .arrow { fill: none; stroke: var(--line); stroke-width: 1.5; }
+</style>
+<defs>
+  <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path class="arrow" d="M1 1L9 5L1 9"/>
+  </marker>
+</defs>
+<rect width="360" height="664" fill="var(--page)"/>
+
+<text x="8" y="16">What starts the agent (times in UTC)</text>
+
+<rect class="blue" x="8" y="26" width="304" height="82" rx="8"/>
+<text class="name" x="20" y="47">factory-dependencies</text>
+<text x="20" y="65">Every day, 09:37</text>
+<text x="20" y="81">Merges routine updates itself, without AI</text>
+<text x="20" y="97">Hands over: one upgrade that needs new code</text>
+
+<rect class="blue" x="8" y="120" width="304" height="66" rx="8"/>
+<text class="name" x="20" y="141">factory-errors</text>
+<text x="20" y="159">Every day, 13:00 and 22:30</text>
+<text x="20" y="175">Hands over: all open errors, as one task</text>
+
+<rect class="blue" x="8" y="198" width="304" height="66" rx="8"/>
+<text class="name" x="20" y="219">factory-issues</text>
+<text x="20" y="237">When the owner adds the label “factory”</text>
+<text x="20" y="253">Hands over: the issue's title and text</text>
+
+<rect class="gray" x="8" y="276" width="304" height="50" rx="8"/>
+<text class="name" x="20" y="297">A person, by hand</text>
+<text x="20" y="315">Hands over: a title and a task</text>
+
+<path class="arrow" d="M312 153H338M312 231H338M312 301H338"/>
+<path class="arrow" d="M312 67H338V348H180V370" marker-end="url(#tip)"/>
+
+<rect class="blue" x="8" y="372" width="344" height="168" rx="8"/>
+<text class="name" x="20" y="393">factory-agent</text>
+<text x="20" y="411">No schedule. One task at a time</text>
+<rect class="teal" x="20" y="424" width="88" height="34" rx="6"/>
+<text class="step" x="64" y="446">Worker</text>
+<rect class="teal" x="136" y="424" width="88" height="34" rx="6"/>
+<text class="step" x="180" y="446">Tests</text>
+<rect class="teal" x="252" y="424" width="88" height="34" rx="6"/>
+<text class="step" x="296" y="446">Reviewer</text>
+<path class="arrow" d="M108 441H134" marker-end="url(#tip)"/>
+<path class="arrow" d="M224 441H250" marker-end="url(#tip)"/>
+<path class="arrow" d="M180 458V476"/>
+<path class="arrow" d="M296 458V476H64V460" marker-end="url(#tip)"/>
+<text x="180" y="494" text-anchor="middle">Problems go back, twice at most</text>
+<text x="180" y="524" text-anchor="middle">The last job attaches the screenshots</text>
+
+<path class="arrow" d="M180 540V566" marker-end="url(#tip)"/>
+<rect class="green" x="8" y="568" width="344" height="66" rx="8"/>
+<text class="name" x="20" y="590">Pull request</text>
+<text x="20" y="608">Merged by the owner, or by the reviewer if the</text>
+<text x="20" y="624">rules allow it. Then it goes to production</text>
+
+<text x="8" y="654">Blue: a workflow in GitHub Actions</text>
+</svg>
