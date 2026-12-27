@@ -212,13 +212,20 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
     return title
 
 
-def has_room(repo: str, errors: list[str]) -> bool:
-    """Whether the agents can take these errors now. If too much waits for the owner, say so."""
+def no_room(repo: str, errors: list[str], is_dry_run: bool) -> str | None:
+    """Why the agents cannot take these errors now, if so.
+
+    If too much waits for the owner, tell the owner, but not in a dry run.
+    """
     _, busy, pulls = agents_now(repo)
-    if not busy and len(pulls) >= MAX_PULLS:
+    if busy:
+        return "an agent is at work"
+    if len(pulls) < MAX_PULLS:
+        return None
+    if not is_dry_run:
         why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
         ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *(f"{name} {why}" for name in errors))
-    return not busy and len(pulls) < MAX_PULLS
+    return f"{len(pulls)} pull requests of the agent are open, and the limit is {MAX_PULLS}"
 
 
 def start_agent(repo: str, title: str, task: str) -> None:

@@ -53,4 +53,5 @@ jobs:
         env:
           LOGFIRE_GHA_TOKEN: ${{ secrets.LOGFIRE_GHA_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' && !inputs.dry_run }}
+          AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' }}
+          DRY_RUN: ${{ inputs.dry_run }}

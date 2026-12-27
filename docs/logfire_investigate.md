@@ -131,7 +131,11 @@ sends it to Logfire as `service_version`. Without it, no error counts as back.
 ## Operating it
 
 - **See what it would do:** `gh workflow run logfire_investigate.yml -f dry_run=true`. The run's
-  summary has the task that a session would get and the errors that are settled, and no session starts.
+  summary starts with the answer: "would start the agent with 3 errors", or "would not start the agent" and
+  why. An agent at work, too many open pull requests and switched-off agents count as well, as they are at
+  that moment. Then come the settled errors, and last the exact task that a session would get. The
+  standing instructions are only linked. A dry run starts nothing and writes nothing on GitHub.
+  The summary of a real run looks the same.
 - **Look at an error again:** delete its row and its entry in the hidden comment of the issue "Errors from
   production", or delete the issue to start over.
 - **Turn it off:** `gh workflow disable logfire_investigate.yml`.
