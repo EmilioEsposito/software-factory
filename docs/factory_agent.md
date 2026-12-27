@@ -123,7 +123,10 @@ replace the old.
 - The program takes at most 12 files of 10 MB, and only real pictures and videos. The names that it shows
   can hold only `a-z`, `0-9` and `-`.
 - They are in a commit that no branch holds, under `refs/screenshots/<run>-<try>`. So they never get into
-  `main`, no clone fetches them, and no workflow starts. To delete them, delete that reference.
+  `main`, no normal clone fetches them (only `git clone --mirror` does), and no workflow starts.
+- They stay for good, so that an old pull request keeps its proof. Nothing in the factory deletes them, and
+  no cleanup may delete a reference under `refs/screenshots/`: GitHub can drop the pictures without it.
+  They do count toward the size of the repository on GitHub.
 - Everybody who can read the repository can see them. A picture and a `.gif` show in the pull request, and
   a video opens with a click.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the
