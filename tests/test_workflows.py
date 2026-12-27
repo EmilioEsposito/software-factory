@@ -218,6 +218,14 @@ def test_githubs_list_shows_the_factorys_workflows_together(lane):
     assert SHARED[lane]["name"].startswith("factory-")
 
 
+@pytest.mark.parametrize("lane", LANES)
+def test_a_scheduled_run_says_what_it_is(lane):
+    """Otherwise GitHub gives it the title of the newest commit on main."""
+    config = caller(lane)
+    if "schedule" in config["on"]:
+        assert "'schedule' && 'Scheduled'" in config["run-name"]
+
+
 def test_the_picture_in_the_readme_is_current():
     """It is drawn by hand, so nothing else notices a new name or time."""
     picture = (WORKFLOWS.parents[1] / "docs/workflows.svg").read_text()
