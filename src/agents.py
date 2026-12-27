@@ -30,6 +30,14 @@ a screenshot, the pull request or a request to another host.
 """
 
 
+# What `worker_mcps` in the settings can add for the worker: each server, and the tools that it may use.
+# They only read. The platform calls them, so the container cannot reach their hosts.
+MCPS = {
+    "context7": ("https://mcp.context7.com/mcp", "resolve-library-id", "query-docs"),
+}
+# The platform adds these to the calls, and the container has no stand-in.
+MCP_KEYS = {"context7": "CONTEXT7_API_KEY"}
+
 DOCS = """
 You also have Context7, which looks up the current documentation of a library: `resolve-library-id`
 finds the library, and `query-docs` answers a question about it. Use it when the code depends on how a
@@ -66,6 +74,26 @@ def instructions(kind: str, repo: str, published: str = "") -> str:
     if kind == "worker" and (keys := SETTINGS.agents.worker_keys):
         text += KEYS.format(names=" and ".join(f"`{name}`" for name in keys))
     return text
+
+
+def mcp_credential(name: str, key: str) -> dict | None:
+    """The credential for one of `worker_mcps`, or None if the key with this name is for the tests."""
+    for mcp in SETTINGS.agents.worker_mcps:
+        if MCP_KEYS[mcp] == name:
+            return {"type": "static_bearer", "mcp_server_url": MCPS[mcp][0], "token": key}
+    return None
+
+
+def lookups(used: list[str], failed: list[str]) -> str:
+    """How often the worker has used `worker_mcps` in its session, for judging their worth.
+
+    Only counts, because the log can be public.
+    """
+    counts = [
+        f"{name} {used.count(name)} times, {failed.count(name)} of them without an answer"
+        for name in SETTINGS.agents.worker_mcps
+    ]
+    return f"So far the worker used {'; '.join(counts)}."
 
 
 def hosts_for(kind: str) -> list[str]:
@@ -143,9 +171,7 @@ class Platform(Protocol):
     NEEDS: tuple[str, ...]  # the variables and secrets that it cannot work without
     link: str  # to what the agent did, for the owner. Only a worker needs it
     HIDES_KEYS: bool  # whether the worker's container gets a stand-in for each of `worker_keys`
-    MCPS: dict[
-        str, str
-    ]  # what `worker_mcps` can give a worker here, and the name of the key for each
+    MCPS: dict[str, str]  # the `worker_mcps` that a worker can have here, and the key for each
 
     def __init__(
         self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
