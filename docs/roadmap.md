@@ -21,6 +21,8 @@ that tests and AI reviewers check, because a person who approves everything only
   them, decides what to fix first, and can fix several small ones together.
 - [Whatever waits for the owner](needs_help.md) is assigned to them, and a comment `retry` sends it back.
 - [Screenshots](factory_agent.md#screenshots) show a visible change before and after.
+- [Playwright's command line](factory_agent.md#screenshots) lets the worker click through a page without
+  a script.
 - [What the owner says](lessons.md) becomes a test, a check or a rule, once a week.
 - [A scorecard](scorecard.md) shows how well the factory does, and [a skill](setup.md#7-schedule-the-weekly-skills)
   reports it every week.
@@ -39,6 +41,7 @@ that tests and AI reviewers check, because a person who approves everything only
 | What | Wait until |
 | --- | --- |
 | [The weekly lessons](lessons.md) also learn from what the reviewer catches twice | The owner's comments work as a source |
+| [Context7](factory_agent.md#looking-up-documentation) stays, or goes | About ten pull requests in a repository that turned it on |
 | Some code changes merge without the owner. [The ratings](risk.md) find out which | The ratings keep ranking trouble above the rest, and the owner says yes |
 | The GitHub job reads the worker's keys from 1Password [without a stored token](https://www.1password.dev/brokered-access.md) | It can read vaults, not only Environments. It is a preview for the Business plan |
 

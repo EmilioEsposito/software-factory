@@ -26,6 +26,13 @@ OUTPUTS = "/mnt/session/outputs"  # Anthropic hands over the files in this folde
 GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
 
 
+# What `worker_mcps` in the settings can add for the worker: each server, and the tools that it may use.
+# They only read, and need no key. Anthropic calls them, so the container cannot reach their hosts.
+MCPS = {
+    "context7": ("https://mcp.context7.com/mcp", "resolve-library-id", "query-docs"),
+}
+
+
 def allow(policy: str, *names: str) -> list[dict]:
     return [
         {"name": name, "enabled": True, "permission_policy": {"type": policy}} for name in names
@@ -66,11 +73,14 @@ COPIES = {
 def definition(kind: str, repo: str, model: str) -> dict:
     """An agent as Anthropic stores it. The two differ in their prompt and their GitHub tools."""
     name, *on_github = AGENTS[kind]
+    servers = {GITHUB_TOOLS["name"]: (GITHUB_TOOLS["url"], *on_github)}
+    if kind == "worker":
+        servers |= {mcp: MCPS[mcp] for mcp in SETTINGS.agents.worker_mcps}
     return {
         "name": name,
         "model": {"id": model, "effort": "medium"},
         "system": instructions(kind, repo, OUTPUTS),
-        "mcp_servers": [GITHUB_TOOLS],
+        "mcp_servers": [{"type": "url", "name": n, "url": url} for n, (url, *_) in servers.items()],
         "tools": [
             {
                 "type": "agent_toolset_20260401",
@@ -83,12 +93,15 @@ def definition(kind: str, repo: str, model: str) -> dict:
                     *allow("auto", "write", "edit", "bash"),
                 ],
             },
-            {
-                "type": "mcp_toolset",
-                "mcp_server_name": GITHUB_TOOLS["name"],
-                "default_config": {"enabled": False},
-                "configs": allow("auto", *on_github),
-            },
+            *(
+                {
+                    "type": "mcp_toolset",
+                    "mcp_server_name": name,
+                    "default_config": {"enabled": False},
+                    "configs": allow("auto", *tools),
+                }
+                for name, (_, *tools) in servers.items()
+            ),
         ],
         "multiagent": COPIES if kind == "worker" else None,
     }
@@ -170,6 +183,7 @@ class Agent:
         "ANTHROPIC_WORKSPACE_ID",
     )
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
+    MCPS = tuple(MCPS)
 
     def __init__(
         self,
@@ -248,7 +262,33 @@ class Agent:
         """Wait until the agent stops, and return DONE or why it stopped early."""
         stopped = self.wait()
         github.report(f"The {self.kind} stopped: {stopped}. Cost: ${self.cents() / 100:.2f}")
+        if self.kind == "worker" and SETTINGS.agents.worker_mcps:
+            github.report(self.lookups())
         return stopped
+
+    def lookups(self) -> str:
+        """How often the worker has used `worker_mcps` in this session, for judging their worth.
+
+        Only counts, because the log can be public. Those of its copies are not in here.
+        """
+        kinds = ["agent.mcp_tool_use", "agent.mcp_tool_result"]
+        events = list(self.client.beta.sessions.events.list(self.id, types=kinds))
+        asked = {
+            event.id: event.mcp_server_name
+            for event in events
+            if event.type == kinds[0] and event.mcp_server_name in SETTINGS.agents.worker_mcps
+        }
+        failed = [
+            asked[event.mcp_tool_use_id]
+            for event in events
+            if event.type == kinds[1] and event.is_error and event.mcp_tool_use_id in asked
+        ]
+        used = [*asked.values()]
+        counts = [
+            f"{name} {used.count(name)} times, {failed.count(name)} of them without an answer"
+            for name in SETTINGS.agents.worker_mcps
+        ]
+        return f"So far the worker used {'; '.join(counts)}."
 
     def wait(self) -> str:
         events = self.client.beta.sessions.events

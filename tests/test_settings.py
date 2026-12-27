@@ -25,6 +25,12 @@ def test_a_repository_can_have_no_holds_and_no_deploys():
     assert found.holds == {} and found.deploys == []
 
 
+def test_a_repository_without_the_newest_setting_still_works():
+    line = next(line for line in TEXT.splitlines() if line.startswith("worker_mcps"))
+    found = read(Settings, tomllib.loads(TEXT.replace(line, "")), "settings.toml")
+    assert found.agents.worker_mcps == []
+
+
 @pytest.mark.parametrize(
     ("old", "new", "says"),
     [

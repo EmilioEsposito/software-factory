@@ -191,6 +191,7 @@ class Agent:
     MODELS = tuple(PRICES)
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
+    MCPS = ()
 
     def __init__(
         self,
