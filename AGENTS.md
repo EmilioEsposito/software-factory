@@ -40,6 +40,8 @@ The owner steers at a high level and rarely reads the code line by line. So the 
 the main diagrams should be enough to see what the system does and where each part of it is.
 
 - Call a thing by the same name in the code, the docs and the diagrams.
+- Things that belong together one to one, such as a workflow and the script it runs, share a name. Where it
+  reads naturally, prefer a common prefix or suffix for peers, so that they also sort together.
 - If your change makes a name, a folder or a diagram misleading, correct that in the same change. Propose
   a larger reorganization on its own, and so any new name for something that other repositories use.
 - When the structure changes, show it before and after in the pull request.
