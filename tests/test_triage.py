@@ -83,10 +83,14 @@ def test_the_issue_keeps_what_was_decided(hub):
     record.save()
     body = hub.issue["body"]
     assert (
-        "| `'a'` | Fixed in #7 | `@somebody said --> <b> / 'x'` | 2026-12-22 09:00 "
+        "| `'a'` | Fix in #7 | `@somebody said --> <b> / 'x'` | 2026-12-22 09:00 "
         f"| [error]({known[1]['trace']}), [session](https://session) |\n" in body
     )
     assert "| `'b'` | Not decided yet |  |" in body
+    record.decide("`b`", "fixed", "Because.", pull=None)
+    assert "| `'b'` | Fix in another change |" in record.row("`b`", record.entries["`b`"])
+    record.decide("`a`", "owner", "It still happens after a second fix.")
+    assert "| `'a'` | You have to look |" in record.row("`a`", record.entries["`a`"])
     assert body.split("<!-- state:")[1].count("-->") == 1
     assert triage.Record("owner/repo").entries["`a`"]["why"] == why
 
@@ -101,6 +105,11 @@ def test_a_new_session_counts_until_the_error_is_settled(hub, verdict, given):
     (entry,) = record.of_task("Task 2").values()
     assert (entry["given"], entry["fixes"]) == (given, int(bool(verdict)))
     assert "verdict" not in entry and record.of_task("Task") == {}
+
+
+def test_the_issue_explains_every_decision():
+    assert all(f"**{name}" in triage.INTRO for name in (*triage.VERDICTS.values(), "Fix in #"))
+    assert f"**{triage.decision({})}**" in triage.INTRO
 
 
 def test_old_decisions_go_and_the_text_stays_short_enough(hub):

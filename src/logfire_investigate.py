@@ -471,7 +471,7 @@ def look_back(record: triage.Record, errors: list[Error]) -> tuple[list[Error], 
             error.note = note
             due.append(error)
         else:
-            decided = triage.VERDICTS.get(record.entries[error.name].get("verdict"), "open")
+            decided = triage.decision(record.entries[error.name])
             github.report(f"### {error.name}\n\nSettled for now, on {day}: {decided}. {why or ''}")
     return due, ask
 

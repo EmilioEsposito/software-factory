@@ -518,7 +518,8 @@ def test_an_error_that_a_live_fix_did_not_stop_comes_back(hub, known, pulls, say
 def test_an_error_waits_until_its_fix_is_live(hub, known, pulls, found, capsys):
     hub.pulls = pulls
     assert look_back(known, error(**found))[:2] == (None, [])
-    assert "Settled for now, on 2026-12-20: Fixed. Because." in capsys.readouterr().out
+    where = "#7" if known.get("pull") else "another change"
+    assert f"Settled for now, on 2026-12-20: Fix in {where}. Because." in capsys.readouterr().out
 
 
 def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(hub):

@@ -47,15 +47,25 @@ grows. Age and count alone decide nothing. Every error gets one of these, with a
 
 | Decision | When | When a session gets the error again |
 | --- | --- | --- |
-| Fixed | A pull request of the agent fixes it, or something else already does | It happens again in production with that code live |
+| Fix in #12 | That pull request of the agent is meant to fix it | It happens again in production with that pull request merged and live |
+| Fix in another change | The agent found that something else fixes it, such as a later commit or an open pull request | It happens again in production with that code live |
 | To fix next | It needs a fix, but not in this pull request | The next run |
 | Wait and see | It did little harm, and the facts are too thin | It happens again |
 | Nobody has to act | The code deals with it, or it did no harm | It gets three times as frequent, and at least 5 a week |
 | You have to look | It did harm or could, and only the text in Logfire can say why | Never. The issue "Software factory needs help" has it |
 
+**Settled means that the agents leave an error alone for now,** and not that a fix is merged or live. Every
+decision settles an error, except "To fix next". An error that a session got and did not decide about,
+"Not decided yet", is not settled either. The pull request itself shows if it is merged: the issue names it
+as soon as it is open, and nothing updates the row after a merge.
+
 **The issue "Errors from production"** in the repository lists the decisions of the last 30 days with
 their reasons. There is one in each repository, and it stays open. The program reads it back in the
 next run, so it is also the factory's memory. It asks the owner for nothing.
+
+A row goes away 30 days after its last decision, when the program next writes the issue. If the error
+still happens then, it counts as new, whatever the decision was. With more than 40 errors, the oldest
+go sooner.
 
 The issue is only a pointer, because everybody can read it if the repository is public. It has the short
 name of an error, a reason of at most 100 characters, and two links that only the owner can open: the error in
@@ -111,7 +121,8 @@ if production already ran the code that should have stopped it:
 | Said that something else fixes it | The code that it looked at, and what was merged of the agents' pull requests that were open then, because one of those can be the reason |
 
 If a second merged fix does not stop the error either, the issue "Software factory needs help" gives
-it to the owner. If the owner closes a pull request without merging it, its errors stay settled.
+it to the owner. If the owner closes a pull request without merging it, its errors stay settled
+until their rows go away.
 
 Nothing watches production right after a deploy, because most errors are too rare to show up again
 that soon. The commit of the error says if the fix was live, however long that takes. Production
