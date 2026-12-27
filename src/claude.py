@@ -162,7 +162,7 @@ class Agent:
     """The worker or a reviewer, at work in its container."""
 
     ROLES = ("worker", "reviewer")
-    MODELS = ("claude-opus-5-6", "claude-sonnet-5-6")
+    MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5")
     NEEDS = (
         "ANTHROPIC_FEDERATION_RULE_ID",
         "ANTHROPIC_ORGANIZATION_ID",

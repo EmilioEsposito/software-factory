@@ -1563,9 +1563,43 @@ def test_a_model_that_the_platform_lacks_is_reported(cloud, hub, monkeypatch, mo
     assert factory_agent.main() == 1
     assert why_it_failed() == (
         f"the settings let {model!r} run the worker, but 'claude' has "
-        "['claude-opus-5-6', 'claude-sonnet-5-6']"
+        "['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']"
     )
     assert cloud.sent("/v1/sessions") == []
+
+
+@pytest.mark.parametrize(
+    ("picked", "model"),
+    [
+        ("", "claude-opus-5-6"),
+        ("usual", "claude-opus-5-6"),
+        ("claude/claude-haiku-5-5", "claude-haiku-5-5"),
+    ],
+)
+def test_a_person_can_pick_the_workers_model_for_one_run(
+    cloud, hub, agree, monkeypatch, picked, model
+):
+    monkeypatch.setenv("MODEL", picked)
+    monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
+    assert factory_agent.main() == 0
+    models = {item["name"]: item["model"]["id"] for item in cloud.saved["agents"]}
+    # A small model's work gets the same review as any other.
+    assert models == {"software-factory": model, "software-factory-reviewer": "claude-opus-5-6"}
+    assert (f"The worker ran on `{picked}`" in asked_owner(hub)) == ("/" in picked)
+
+
+@pytest.mark.parametrize(
+    ("picked", "why"),
+    [
+        ("claude-gha/claude-opus-5-6", "'claude-gha' cannot run the worker yet, only the reviewer"),
+        ("claude/haiku", "this run lets 'haiku' run the worker, but 'claude' has "),
+    ],
+)
+def test_a_wrong_pick_is_reported(cloud, hub, monkeypatch, picked, why):
+    monkeypatch.setenv("MODEL", picked)
+    assert factory_agent.main() == 1
+    assert why_it_failed().startswith(why)
+    assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 
 
 # --- The rules for a change --------------------------------------------------

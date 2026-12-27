@@ -14,6 +14,10 @@ on:
         description: What to do, and how to know that it is done
         type: string
         required: true
+      model:
+        description: What the worker runs on, only in this run
+        type: string
+        default: ""
     # They come from the caller's environment `factory`, but only if the caller also names them. The
     # first two are for Apps that sign in with a key.
     secrets:
@@ -87,6 +91,7 @@ jobs:
         env:
           TITLE: ${{ inputs.title }}
           TASK: ${{ inputs.task }}
+          MODEL: ${{ inputs.model }}
           GH_TOKEN: ${{ github.token }}
           FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
@@ -107,6 +112,7 @@ jobs:
         env:
           TITLE: ${{ inputs.title }}
           TASK: ${{ inputs.task }}
+          MODEL: ${{ inputs.model }}
           REASON: ${{ steps.task.outputs.reason }}
           GH_TOKEN: ${{ github.token }}
         run: python ../factory/src/report_failure.py

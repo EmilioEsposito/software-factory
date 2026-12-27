@@ -187,7 +187,11 @@ class Agent:
     ROLES = ("worker", "reviewer")
     # What a million tokens cost in cents: new input with its place in the cache, input from the
     # cache, and output. https://developers.openai.com/api/docs/pricing
-    PRICES = {"gpt-6.3-astra": (1000, 40, 4000), "gpt-6.2-sol": (250, 10, 1000)}
+    PRICES = {
+        "gpt-6.3-astra": (1000, 40, 4000),
+        "gpt-6.2-sol": (250, 10, 1000),
+        "gpt-6-luna": (12.5, 1, 50),
+    }
     MODELS = tuple(PRICES)
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
