@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -241,6 +242,7 @@ def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, d
         "true" if depth == 1 else "false"
     )
     git("fetch", "-q", "origin", BRANCH)
+    assert codex.PREPARE not in json.dumps(place), "a reviewer only reads"
     assert git("diff", "--name-only", "HEAD", commit).split() == sorted(UPGRADE, key=str)
 
 
@@ -458,6 +460,38 @@ def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa:
     assert result["success"] and result["call_id"] == "call_1"
     assert "create_pull_request" in session["agent"]["instructions"]
     assert worker.deleted() == ["/vaults/vault_1", "/agents/sessions/session_1", "/files/file_1"]
+
+
+@pytest.mark.parametrize(
+    ("script", "log"),
+    [
+        ("cat app.py; echo Ready", "import web\nReady\n"),
+        ("echo No database >&2; exit 3", "No database\n"),
+        (None, None),
+    ],
+)
+def test_the_repository_prepares_the_container_of_a_worker(tmp_path, monkeypatch, script, log):
+    """The worker starts in any case. OpenAI would not start it after a command that failed."""
+    monkeypatch.setattr(codex, "PREPARED", str(tmp_path / "container.log"))
+    repo = tmp_path / "repo"
+    (repo / codex.FOLDER).mkdir(parents=True)
+    (repo / "app.py").write_text("import web\n")
+    if script:
+        (repo / codex.PREPARE).write_text(script)
+    *_, last = codex.environment("worker", "owner/repo", "abc", "file_1")["setup_commands"]
+    command = last["command"].replace("/workspace", str(tmp_path))
+    subprocess.run(command, shell=True, check=True, cwd=tmp_path)
+    written = tmp_path / "container.log"
+    assert (written.read_text() if written.exists() else None) == log
+
+
+def test_the_example_prepares_a_container():
+    """Its worker runs the script unless the settings are there, so both have to name the same file."""
+    script = Path(codex.PREPARE)
+    assert subprocess.run(["bash", "-n", script]).returncode == 0
+    (settings,) = re.findall(r"^settings=(\S+)$", script.read_text(), re.MULTILINE)
+    run = f"[ -f {settings} ] || bash {codex.PREPARE}\n. {settings}\n"
+    assert run in script.with_name("worker.md").read_text()
 
 
 def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, hub, monkeypatch):  # noqa: F811
