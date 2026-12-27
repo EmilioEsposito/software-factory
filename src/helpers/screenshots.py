@@ -24,8 +24,8 @@ import tempfile
 from collections.abc import Callable
 from typing import NamedTuple
 
-import github
-from settings import FactoryError
+from helpers import github
+from helpers.settings import FactoryError
 
 FOLDER = "screenshots"  # inside the folder that the platform publishes
 MAX_FILES = 12  # for one task

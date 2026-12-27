@@ -4,7 +4,7 @@
 # ///
 """Print the keys that the worker may use, from one 1Password Environment, as JSON.
 
-agents.py starts this as a program of its own, with the names of the keys and with nothing in its
+platforms/common.py starts this as a program of its own, with the names of the keys and with nothing in its
 environment but the token of the service account. So the packages of 1Password never run in the
 program that can act as the bots. They need Python 3.13, whatever the repository uses.
 """

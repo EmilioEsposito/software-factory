@@ -9,17 +9,16 @@ from pathlib import Path
 import pytest
 import yaml
 
-import claude_gha
 import dependency_factory
-import factory_agent
-import github
 import issue_task
-import lockfiles
-import needs_help
-from settings import SETTINGS
+import run_task
+from helpers import github, needs_help
+from helpers.settings import SETTINGS
+from platforms import claude_gha
+from rules import lockfiles
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
-SOURCE = Path(factory_agent.__file__).parent
+SOURCE = Path(run_task.__file__).parent
 LANES = (
     "dependency_factory",
     "factory_agent",
@@ -96,11 +95,25 @@ def test_the_caller_can_prepare_only_the_jobs_that_need_it(name):
     assert prepares == [f"sh .github/software-factory/prepare.sh {name}"] * needs_it
 
 
-@pytest.mark.parametrize("lane", [*LANES, "attach_screenshots"])
-def test_a_program_starts_without_any_package(lane):
+@pytest.mark.parametrize("program", sorted(path.stem for path in SOURCE.glob("*.py")))
+def test_a_program_starts_without_any_package(program):
     """Two jobs install none, and the agents' job still has to report that it could not."""
-    start = f"import sys; sys.path.insert(0, {str(SOURCE)!r}); import {lane}"
+    start = f"import sys; sys.path.insert(0, {str(SOURCE)!r}); import {program}"
     subprocess.run([sys.executable, "-S", "-c", start], check=True)
+
+
+def test_only_programs_are_directly_in_the_source():
+    """The README promises it, so that the key files are easy to see."""
+    for path in SOURCE.glob("*.py"):
+        assert '\nif __name__ == "__main__":' in path.read_text(), path.name
+
+
+def test_every_link_to_a_file_here_works():
+    top = SOURCE.parent
+    pages = [*top.glob("*.md"), *(top / "docs").glob("*.md"), *(top / "src").rglob("README.md")]
+    for page in [*pages, *(top / ".claude").rglob("*.md")]:
+        for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", page.read_text()):
+            assert (page.parent / link).exists(), f"{page.name}: {link}"
 
 
 def test_every_action_is_one_exact_commit():
@@ -166,9 +179,10 @@ def test_the_job_that_holds_the_keys():
     assert all("secrets." not in json.dumps(step) for step in (*steps, install, failed))
     assert install["run"] == "uv sync --locked --no-dev --project ../factory"
     python = '"$GITHUB_WORKSPACE/factory/.venv/bin/python"'
-    assert task["run"] == f"{python} ../factory/src/factory_agent.py"
+    assert task["run"] == f"{python} ../factory/src/run_task.py"
     code = "".join(
-        (SOURCE / name).read_text() for name in ("factory_agent.py", "claude.py", "codex.py")
+        (SOURCE / name).read_text()
+        for name in ("run_task.py", "platforms/claude.py", "platforms/codex.py")
     )
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
@@ -301,10 +315,10 @@ def test_what_a_person_can_type_is_the_same_in_both_files():
 def test_a_person_can_pick_every_model_that_can_be_a_worker():
     model = caller("factory_agent")["on"]["workflow_dispatch"]["inputs"]["model"]
     first, *others = model["options"]
-    assert first == model["default"] == factory_agent.USUAL
+    assert first == model["default"] == run_task.USUAL
     assert sorted(others) == sorted(
         f"{name}/{one}"
-        for name, platform in factory_agent.PLATFORMS.items()
+        for name, platform in run_task.PLATFORMS.items()
         if "worker" in platform.ROLES
         for one in platform.MODELS
     )

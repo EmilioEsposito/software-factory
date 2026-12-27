@@ -21,10 +21,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-import github
-import lockfiles
-import needs_help
-from settings import FactoryError
+from helpers import github, needs_help
+from helpers.settings import FactoryError
+from rules import lockfiles
 
 RULES = (
     "https://github.com/EmilioEsposito/software-factory/blob/main/docs/dependency_factory.md"

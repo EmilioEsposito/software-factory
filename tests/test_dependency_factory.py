@@ -14,10 +14,9 @@ import pytest
 import yaml
 
 import dependency_factory
-import github
-import lockfiles
-import needs_help
-from settings import SETTINGS, FactoryError, Hold
+from helpers import github, needs_help
+from helpers.settings import SETTINGS, FactoryError, Hold
+from rules import lockfiles
 
 OLD = "2026-01-01T00:00:00Z"
 WORKSPACE = """packages:
