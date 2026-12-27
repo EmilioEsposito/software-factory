@@ -6,7 +6,11 @@ help the owner to decide, so no problem with them ever stops a task.
 
 GitHub's own uploads, which `gh pr create --attach` uses, answer a bot with 404. So the files go into a
 commit that no branch holds. It has a reference outside `refs/heads`, which keeps it alive and which no
-clone fetches.
+normal clone fetches.
+
+The owner wants to keep these references for good: without one, GitHub can drop the pictures, and the
+pull requests that link to them lose their proof. So no cleanup may delete anything under
+`refs/screenshots/`.
 """
 
 from __future__ import annotations
