@@ -1,4 +1,4 @@
-name: Logfire investigate
+name: factory-errors
 
 # Gives a new error from production to the agents of the repository that calls this.
 # What they get to see, and why no more: docs/logfire_investigate.md

@@ -1,4 +1,4 @@
-name: Issue task
+name: factory-issues
 
 # Gives an issue to the agents of the repository that calls this, once its owner puts the label
 # `factory` on it. Which issues count, and why no others: docs/issue_task.md

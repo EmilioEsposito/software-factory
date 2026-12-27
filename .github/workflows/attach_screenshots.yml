@@ -1,4 +1,4 @@
-name: Attach screenshots
+name: factory-screenshots
 
 # Once a task of the agents is over, shows its screenshots as attachments of GitHub, so that GitHub's
 # phone app can show them in a private repository: docs/factory_agent.md#screenshots

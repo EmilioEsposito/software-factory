@@ -1,4 +1,4 @@
-name: Dependency factory
+name: factory-dependencies
 
 # Fixes routine Dependabot alerts in the repository that calls this, and merges them without a
 # person. It stays off until FACTORY_APP_CLIENT_ID and REVIEWER_APP_CLIENT_ID are set there.
