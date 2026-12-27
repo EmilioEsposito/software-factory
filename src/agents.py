@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Protocol
 
@@ -75,12 +76,12 @@ def hosts_for(kind: str) -> list[str]:
     return list(dict.fromkeys(hosts))
 
 
-def worker_keys(token: str) -> dict[str, str]:
-    """The keys that the worker's tests may use, by name. Only 1Password stores them."""
-    wanted = SETTINGS.agents.worker_keys
+def worker_keys(token: str, for_mcps: Iterable[str] = ()) -> dict[str, str]:
+    """The keys that the worker's tests and MCP servers need, by name. Only 1Password stores them."""
+    wanted = [*SETTINGS.agents.worker_keys, *for_mcps]
     if not wanted:
         return {}
-    for name, hosts in wanted.items():
+    for name, hosts in SETTINGS.agents.worker_keys.items():
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
             raise FactoryError(f"worker_keys has {name!r}, which is no name for a variable")
         # Without a host a key is of no use, and with a pattern it could go to a stranger's.
@@ -88,7 +89,7 @@ def worker_keys(token: str) -> dict[str, str]:
             raise FactoryError(f"worker_keys needs the exact hosts for {name}")
     if not token:
         raise FactoryError(
-            "worker_keys needs the secret OP_SERVICE_ACCOUNT_TOKEN. Save it in the GitHub environment "
+            f"{', '.join(wanted)} needs the secret OP_SERVICE_ACCOUNT_TOKEN. Save it in the GitHub environment "
             "`factory`, and pass it on in factory_agent.yml"
         )
     script = str(Path(__file__).with_name("read_keys.py"))
@@ -142,7 +143,9 @@ class Platform(Protocol):
     NEEDS: tuple[str, ...]  # the variables and secrets that it cannot work without
     link: str  # to what the agent did, for the owner. Only a worker needs it
     HIDES_KEYS: bool  # whether the worker's container gets a stand-in for each of `worker_keys`
-    MCPS: tuple[str, ...]  # that the settings can give a worker with `worker_mcps`
+    MCPS: dict[
+        str, str
+    ]  # what `worker_mcps` can give a worker here, and the name of the key for each
 
     def __init__(
         self, kind: str, bot: Bot, commit: str, title: str, text: str, cents: int, model: str
