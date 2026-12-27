@@ -18,15 +18,13 @@ Nothing merges, runs an agent or costs money until the last step.
 
 ## 2. Copy the files
 
-Copy [example/.github](../example/.github) and change each file. A public repository does not need
-`attach_screenshots.yml`:
+Copy [example/.github](../example/.github) and change each file:
 
 - **The workflows**: put the version of uv that your repository uses after `uv_version`.
   They run the newest code of this repository. Put a commit after each `@` instead of `main` if you
   would rather choose when to update. Keep the names of the files, because the
   factory looks up its earlier runs by them, and the policies below name two of them. The `name` at the
-  top of a file is only what GitHub shows. If you change the one of `factory_agent.yml`, change it in
-  `attach_screenshots.yml` too.
+  top of a file is only what GitHub shows.
 - **`settings.toml`**: see [below](#settings).
 - **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/prompts). The
   worker needs the commands that prepare its container and run the tests. The reviewer needs to know
