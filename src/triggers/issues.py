@@ -26,7 +26,6 @@ from triggers import errors
 LABEL = "factory"  # the workflow names it too
 MAX_TEXT = 50_000  # GitHub starts no run with more than about 65,000 characters
 MAX_TASK = 60_000  # with our own words and the owner's
-UPDATES = "dependency_factory.yml"
 OFF = "The agents are off in this repository (`FACTORY_AGENTS`), so nothing started."
 
 TASK = """\
@@ -87,13 +86,13 @@ def retry(event: dict, repo: str) -> None:
 
 def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
     """Start it, and return what to answer and whether it started."""
-    runs = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows"
     if not state:
         return "There is nothing to try again here. The text above says what you can do.", False
     if state.get("updates"):
-        github.run("gh", "workflow", "run", UPDATES, "--repo", repo, "--ref", "main")
+        file = github.file_of(github.UPDATES)
+        github.run("gh", "workflow", "run", file, "--repo", repo, "--ref", "main")
         unread = " It uses no AI, so nobody reads the rest of your comment." if words else ""
-        return f"[The check]({runs}/{UPDATES}) runs again now.{unread}", True
+        return f"[The check]({github.link_to(repo, github.UPDATES)}) runs again now.{unread}", True
     if os.environ.get("AGENT_IS_ON") != "true":
         return OFF, False
     if name := state.get("error"):
@@ -108,8 +107,8 @@ def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
         return "This is too long for one task. Say it in fewer words.", False
     github.start_agent(repo, title, task, state.get("model", ""))
     return (
-        f"The agents [try again]({runs}/{github.AGENT}) now. You hear from them here if they need "
-        "you, or on a pull request.",
+        f"The agents [try again]({github.link_to(repo, github.AGENT)}) now. You hear from them here "
+        "if they need you, or on a pull request.",
         True,
     )
 
@@ -128,11 +127,10 @@ def main() -> None:
         # Like a task that the owner starts by hand, it waits for the one before it, and for no
         # open pull request.
         github.start_agent(repo, issue["title"], text)
-        runs = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{github.AGENT}"
         said = (
-            f"The agents have this now. [The run]({runs}) has the title of this issue. It ends "
-            "with a pull request, or with an issue “{needs_help.START}…” that says why not. "
-            f"To try again, add the label `{LABEL}` again."
+            f"The agents have this now. [The run]({github.link_to(repo, github.AGENT)}) has the "
+            "title of this issue. It ends with a pull request, or with an issue "
+            f"“{needs_help.START}…” that says why not. To try again, add the label `{LABEL}` again."
         )
     github.report(said)
     path = f"repos/{repo}/issues/{number}"

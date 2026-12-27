@@ -1,6 +1,6 @@
 # Errors from production
 
-Twice a day, [this workflow](../.github/workflows/logfire_investigate.yml) looks for errors in
+Twice a day, [this workflow](../.github/workflows/factory-errors.yml) looks for errors in
 Logfire and gives all that are not settled yet to one session of the
 [factory agent](factory_agent.md). The agent decides which matter most, fixes those in a pull request,
 and gives a reason for each of the others. A change to code waits for the owner.
@@ -130,7 +130,7 @@ sends it to Logfire as `service_version`. Without it, no error counts as back.
 
 ## Operating it
 
-- **See what it would do:** `gh workflow run logfire_investigate.yml -f dry_run=true`. The run's
+- **See what it would do:** `gh workflow run factory-errors.yml -f dry_run=true`. The run's
   summary starts with the answer: "would start the agent with 3 errors", or "would not start the agent" and
   why. An agent at work, too many open pull requests and switched-off agents count as well, as they are at
   that moment. Then come the settled errors, and last the exact task that a session would get. The
@@ -138,7 +138,7 @@ sends it to Logfire as `service_version`. Without it, no error counts as back.
   The summary of a real run looks the same.
 - **Look at an error again:** delete its row and its entry in the hidden comment of the issue "Errors from
   production", or delete the issue to start over.
-- **Turn it off:** `gh workflow disable logfire_investigate.yml`.
+- **Turn it off:** `gh workflow disable factory-errors.yml`.
 - **Its key:** `LOGFIRE_GHA_TOKEN`, a Logfire read token, in the GitHub environment
   `factory-logfire`, which only `main` can use. The key can read all text in Logfire, so the agents
   never get it.

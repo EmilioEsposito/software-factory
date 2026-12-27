@@ -110,7 +110,7 @@ Workload federation, add two policies for this repository:
 
 | | For the updates | For the agents |
 | --- | --- | --- |
-| Workflow file | `.github/workflows/dependency_factory.yml` | `.github/workflows/factory_agent.yml` |
+| Workflow file | `.github/workflows/factory-dependencies.yml` | `.github/workflows/factory-agent-task.yml` |
 | Branch | `main` | `main` |
 | Trigger events | `schedule` and `workflow_dispatch` | `workflow_dispatch` |
 | Additional claim | `environment_node_id` is the ID of the environment | The same |
@@ -221,7 +221,7 @@ and it sees the answers. So give it a key that opens nothing of value:
    gh secret set OP_SERVICE_ACCOUNT_TOKEN --env factory
    ```
 
-4. Name that secret in `factory_agent.yml`, as [the example](../example/.github/workflows/factory_agent.yml)
+4. Name that secret in `factory-agent-task.yml`, as [the example](../example/.github/workflows/factory-agent-task.yml)
    does, and the keys in `settings.toml`.
 5. Say in `worker.md` which tests use them. A value that is not secret, such as a publishable key,
    can stand there too.
@@ -282,7 +282,7 @@ and whoever has it can use up the limits.
    gh secret set CLAUDE_CODE_OAUTH_TOKEN --env factory
    ```
 
-3. Keep the line with `CLAUDE_CODE_OAUTH_TOKEN` under `secrets` in your `factory_agent.yml`. GitHub
+3. Keep the line with `CLAUDE_CODE_OAUTH_TOKEN` under `secrets` in your `factory-agent-task.yml`. GitHub
    passes on only the secrets that the file names.
 4. Write `reviewer = "claude-gha"` in `settings.toml`. To go back, write `claude` again.
 

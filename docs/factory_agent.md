@@ -1,6 +1,6 @@
 # Factory agent
 
-[This workflow](../.github/workflows/factory_agent.yml) takes a task from a few sentences to a
+[This workflow](../.github/workflows/factory-agent-task.yml) takes a task from a few sentences to a
 change in production. One AI agent does the work and a second one reviews it on GitHub, each with an
 account of its own. When they cannot agree, or the change touches something sensitive, the owner
 decides.
@@ -294,7 +294,7 @@ A new kind of work is a new trigger. Anything that can run this command can use 
 everything after the trigger stays the same:
 
 ```bash
-gh workflow run factory_agent.yml -f title="Title of the pull request" -f task="What to do"
+gh workflow run factory-agent-task.yml -f title="Title of the pull request" -f task="What to do"
 ```
 
 ### Another model for one run

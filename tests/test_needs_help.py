@@ -122,7 +122,7 @@ def test_a_retry_starts_the_task_with_the_owners_words(hub):
     stop()
     said = hub.answers("Retry: the one in the hall")
     ((file, title, task),) = hub.started
-    assert (file, title) == ("factory_agent.yml", f"title={TITLE}")
+    assert (file, title) == ("factory-agent-task.yml", f"title={TITLE}")
     assert task.startswith("task=Make it right.\n") and task.endswith("\n\nthe one in the hall\n")
     assert "try again" in said and hub.assigned[-1] == ("DELETE", "octocat")
     needs_help.settle(REPO, TITLE)
@@ -180,7 +180,7 @@ def test_a_retry_with_the_agents_off_says_so(hub, monkeypatch):
 def test_a_retry_runs_the_updates_again(hub):
     needs_help.updates_stopped(REPO, "tests failed with the npm:webby update")
     said = hub.answers("retry please")
-    assert hub.started == [("dependency_factory.yml",)] and "no AI" in said
+    assert hub.started == [("factory-dependencies.yml",)] and "no AI" in said
 
 
 def test_a_failure_after_the_merge_offers_no_retry(hub):
@@ -277,3 +277,35 @@ def test_a_merged_task_does_not_start_again(hub):
     hub.answers("retry")
     stop(f"merged https://github.com/{REPO}/pull/9, but the production deploy failed")
     assert "nothing to try again" in hub.answers("retry") and len(hub.started) == 1
+
+
+def test_a_repository_can_still_have_the_old_names(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    new = github.link_to(REPO, github.AGENT)
+    assert new.endswith("/actions/workflows/factory-agent-task.yml")
+    monkeypatch.chdir(tmp_path)
+    assert github.link_to(REPO, github.AGENT).endswith("/actions/workflows/factory_agent.yml")
+
+
+def test_the_runs_under_the_old_name_still_count():
+    def ask(name):
+        if name in unknown:
+            raise FactoryError("`gh run list` failed: HTTP 404: Not Found")
+        return [name]
+
+    old = github.BEFORE[github.AGENT]
+    unknown = []
+    assert github.under_both_names(github.AGENT, ask) == [github.AGENT, old]
+    unknown = [old]
+    assert github.under_both_names(github.AGENT, ask) == [github.AGENT]
+    unknown = [github.AGENT, old]
+    with pytest.raises(FactoryError):  # An empty list would mean that no agent is at work.
+        github.under_both_names(github.AGENT, ask)
+
+
+def test_no_other_error_is_taken_for_an_unknown_name():
+    def ask(name):
+        raise FactoryError("`gh run list` failed: HTTP 502")
+
+    with pytest.raises(FactoryError, match="502"):
+        github.under_both_names(github.AGENT, ask)
