@@ -16,7 +16,7 @@ the change and a second one reviews it. Two GitHub bots open, approve and merge 
 ## How the workflows fit together
 
 Each box in the middle is a workflow in GitHub Actions. Three of them look for work, and each hands it to
-the same one, `factory-agent`:
+the same one, `factory-adhoc-agent`:
 
 ```mermaid
 %%{init: {'flowchart': {'nodeSpacing': 20, 'rankSpacing': 45}}}%%
@@ -28,7 +28,7 @@ flowchart TB
   errors -- all open errors,<br>as one task --> agent
   issues -- the text of<br>the issue --> agent
   person([A person,<br>by hand]) -- any task --> agent
-  agent[<b>factory-agent</b><br>one AI writes the change,<br>another AI reviews it]
+  agent[<b>factory-adhoc-agent</b><br>one AI writes the change,<br>another AI reviews it]
   dependencies -- routine updates,<br>when the tests pass --> main
   agent --> pull[A pull request]
   pull -- merged by the owner,<br>or by the reviewer if<br>the rules allow it --> main[main, then production]
@@ -40,8 +40,8 @@ flowchart TB
 | [factory-dependencies](docs/dependency_factory.md) | Every day at 09:37 UTC, or by hand | At most one upgrade per run to the agent. If a group of updates fails the tests, it starts itself again to try each one alone |
 | [factory-errors](docs/logfire_investigate.md) | Every day at 13:00 and 22:30 UTC, or by hand | All open errors as one task. The agent picks what to fix first |
 | [factory-issues](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | The title and the text of the issue |
-| [factory-agent](docs/factory_agent.md) | Only when one of these three or a person starts it. It has no schedule | A pull request. [Its own picture](docs/factory_agent.md) shows how the two agents work on it |
-| [factory-screenshots](docs/factory_agent.md#screenshots) | After each run of `factory-agent`, only in a private repository | Nothing |
+| [factory-adhoc-agent](docs/factory_agent.md) | Only when one of these three or a person starts it. It has no schedule | A pull request. [Its own picture](docs/factory_agent.md) shows how the two agents work on it |
+| [factory-screenshots](docs/factory_agent.md#screenshots) | After each run of `factory-adhoc-agent`, only in a private repository | Nothing |
 
 - **What the agent gets** is always just a title and a task in words. The other workflows share no files
   or keys with it.
@@ -68,7 +68,7 @@ your repository
     └── workflows
         ├── attach_screenshots.yml    "factory-screenshots", only for a private repository
         ├── dependency_factory.yml    "factory-dependencies"
-        ├── factory_agent.yml         "factory-agent"
+        ├── factory_agent.yml         "factory-adhoc-agent"
         ├── issue_task.yml            "factory-issues"
         └── logfire_investigate.yml   "factory-errors"
 ```
