@@ -37,8 +37,8 @@ switch of their own. While that is off, those updates are left to a person.
    pull request and starts a new run that tries each package alone. A package that fails alone goes
    to the agent. If `main` got a new lockfile in the meantime, it stops and leaves the work to the next run. After the merge it
    waits for the workflows that run on `main`, and for production to report each service in
-   `deploys`. Either can still fail, although the tests passed. The run then fails too, and the
-   owner hears about it. GitHub alone would tell only the bot that merged.
+   `deploys`. Either can still fail, although the tests passed. The owner then
+   [hears about it](needs_help.md). GitHub alone would tell only the bot that merged.
 
 The resolve job reads whatever the registries send, so it cannot write to the repository or to the
 cache that the tests read, and the land job treats its lockfiles as hostile. The land job never runs

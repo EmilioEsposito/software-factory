@@ -1365,9 +1365,27 @@ def test_every_failed_landing_asks_for_help(monkeypatch, tmp_path, change, error
     monkeypatch.setattr(
         dependency_factory.sys, "argv", ["dependency_factory.py", "land", "--work", str(tmp_path)]
     )
-    assert dependency_factory.main() == 1
+    # A failed run on main can stop a deploy. Only a plan that somebody changed is worth that.
+    assert dependency_factory.main() == (1 if change else 0)
     assert len(asked) == 1 and help_text in asked[0]
     assert started == ([] if change else [["npm:webby"]])
+
+
+def test_a_run_that_cannot_ask_for_help_fails(monkeypatch, tmp_path):
+    def refuse(*args):
+        raise FactoryError("GitHub is down")
+
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"routine": [], "person": []}))
+    monkeypatch.setenv("PLAN_SHA256", dependency_factory.digest(plan))
+    monkeypatch.setenv("GITHUB_RUN_ID", "42")
+    monkeypatch.setattr(dependency_factory, "land", refuse)
+    monkeypatch.setattr(needs_help, "updates_stopped", refuse)
+    monkeypatch.setattr(
+        dependency_factory.sys, "argv", ["dependency_factory.py", "land", "--work", str(tmp_path)]
+    )
+    with pytest.raises(FactoryError, match="GitHub is down"):
+        dependency_factory.main()
 
 
 def test_follow_up_runs_tell_two_registries_apart(monkeypatch, tmp_path):

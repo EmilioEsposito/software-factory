@@ -86,7 +86,10 @@ jobs:
       - run: uv sync --locked --no-dev --project ../factory
         env:
           UV_PYTHON: ${{ steps.python.outputs.python-path }}
+      # A deploy can wait for every run on its commit of main, and a failed one stops it. So a task that
+      # stopped does not fail the run. The last step tells the owner, and it fails if it cannot.
       - id: task
+        continue-on-error: true
         timeout-minutes: 330 # below the job's limit, so that the last step can still run
         env:
           TITLE: ${{ inputs.title }}
@@ -107,8 +110,8 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
         run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/factory_agent.py'
-      # Nobody watches these runs, so a failure opens an issue.
-      - if: ${{ failure() }}
+      # Nobody watches these runs, so a failure opens an issue, also one of an earlier step.
+      - if: ${{ failure() || steps.task.outcome == 'failure' }}
         env:
           TITLE: ${{ inputs.title }}
           TASK: ${{ inputs.task }}

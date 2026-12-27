@@ -64,7 +64,7 @@ puts what is new on GitHub into the container.
 
 The program opens no pull request while the container lacks that file. It tells the worker, which can
 push again. If the file still does not arrive, the program asks the worker once to write it again, and
-otherwise the failed run says what OpenAI published.
+otherwise the run stops and says what OpenAI published.
 
 Cancelling a run skips that deletion. The session then has to be deleted by hand.
 
@@ -344,7 +344,8 @@ agents which go in circles are stopped.
 - **Try a task again:** start it by hand. The workflows send each title once in 30 days. A run that
   GitHub skipped because the agents were off does not count.
 - **When something breaks** and there is no pull request to say so, or when an error has to wait,
-  [an issue "Factory needs help: …"](needs_help.md) has the reason, and says how to answer.
+  [an issue "Factory needs help: …"](needs_help.md) has the reason, and says how to answer. The run
+  itself [does not fail](needs_help.md#why-the-run-does-not-fail).
 - **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or
   [the prompts](../src/prompts) for all repositories. Then run a task to see what they do with it.
   The next run updates Anthropic's copy.
