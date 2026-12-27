@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 664" width="480" role="img" aria-label="How the factory's workflows start each other">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 832" width="480" role="img" aria-label="How the factory's workflows start each other">
 <style>
   svg { --page: #fff; --text: #1f2328; --soft: #59636e; --line: #818b98;
     --blue: #ddf4ff; --blue-edge: #54aeff; --gray: #f6f8fa; --gray-edge: #afb8c1;
  --teal: #d2f5ee; --teal-edge: #3bb5a0;
-    --green: #dafbe1; --green-edge: #4ac26b; }
+    --green: #dafbe1; --green-edge: #4ac26b; --amber: #fff8c5; --amber-edge: #d4a72c; }
   @media (prefers-color-scheme: dark) {
     svg { --page: #0d1117; --text: #f0f6fc; --soft: #b1bac4; --line: #8b949e;
       --blue: #0c2d6b; --blue-edge: #388bfd; --gray: #21262d; --gray-edge: #6e7681;
  --teal: #0b4a42; --teal-edge: #2fa390;
-      --green: #0f4620; --green-edge: #2ea043; }
+      --green: #0f4620; --green-edge: #2ea043; --amber: #4b3500; --amber-edge: #bb8009; }
   }
   text { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--soft); }
   .name { font-size: 14px; font-weight: 600; fill: var(--text); }
@@ -17,6 +17,7 @@
   .gray { fill: var(--gray); stroke: var(--gray-edge); }
   .teal { fill: var(--teal); stroke: var(--teal-edge); }
   .green { fill: var(--green); stroke: var(--green-edge); }
+  .amber { fill: var(--amber); stroke: var(--amber-edge); }
   .arrow { fill: none; stroke: var(--line); stroke-width: 1.5; }
 </style>
 <defs>
@@ -24,7 +25,7 @@
     <path class="arrow" d="M1 1L9 5L1 9"/>
   </marker>
 </defs>
-<rect width="360" height="664" fill="var(--page)"/>
+<rect width="360" height="832" fill="var(--page)"/>
 
 <text x="8" y="16">What starts the agent (times in UTC)</text>
 
@@ -35,43 +36,67 @@
 <text x="20" y="97">Hands over: one upgrade that needs new code</text>
 
 <rect class="blue" x="8" y="120" width="304" height="66" rx="8"/>
-<text class="name" x="20" y="141">factory-errors</text>
-<text x="20" y="159">Every day, 13:00 and 22:30</text>
-<text x="20" y="175">Hands over: all open errors, as one task</text>
+<text class="name" x="20" y="141">factory-issues</text>
+<text x="20" y="159">When the owner adds the label “factory”</text>
+<text x="20" y="175">Hands over: the issue's title and text</text>
 
-<rect class="blue" x="8" y="198" width="304" height="66" rx="8"/>
-<text class="name" x="20" y="219">factory-issues</text>
-<text x="20" y="237">When the owner adds the label “factory”</text>
-<text x="20" y="253">Hands over: the issue's title and text</text>
+<rect class="gray" x="8" y="198" width="304" height="50" rx="8"/>
+<text class="name" x="20" y="219">A person, by hand</text>
+<text x="20" y="237">Hands over: a title and a task</text>
 
-<rect class="gray" x="8" y="276" width="304" height="50" rx="8"/>
-<text class="name" x="20" y="297">A person, by hand</text>
-<text x="20" y="315">Hands over: a title and a task</text>
+<rect class="blue" x="8" y="260" width="304" height="82" rx="8"/>
+<text class="name" x="20" y="281">factory-errors</text>
+<text x="20" y="299">Every day, 13:00 and 22:30</text>
+<text x="20" y="315">Hands over: only errors that are not settled</text>
+<text x="20" y="331">If there are none, no agent starts</text>
 
-<path class="arrow" d="M312 153H338M312 231H338M312 301H338"/>
-<path class="arrow" d="M312 67H338V348H180V370" marker-end="url(#tip)"/>
+<path class="arrow" d="M32 390V344" marker-end="url(#tip)"/>
+<text x="42" y="371">Reads it first</text>
+<path class="arrow" d="M144 342V388" marker-end="url(#tip)"/>
+<text x="154" y="371">Notes what it hands over</text>
 
-<rect class="blue" x="8" y="372" width="344" height="168" rx="8"/>
-<text class="name" x="20" y="393">factory-agent</text>
-<text x="20" y="411">No schedule. One task at a time</text>
-<rect class="teal" x="20" y="424" width="88" height="34" rx="6"/>
-<text class="step" x="64" y="446">Worker</text>
-<rect class="teal" x="136" y="424" width="88" height="34" rx="6"/>
-<text class="step" x="180" y="446">Tests</text>
-<rect class="teal" x="252" y="424" width="88" height="34" rx="6"/>
-<text class="step" x="296" y="446">Reviewer</text>
-<path class="arrow" d="M108 441H134" marker-end="url(#tip)"/>
-<path class="arrow" d="M224 441H250" marker-end="url(#tip)"/>
-<path class="arrow" d="M180 458V476"/>
-<path class="arrow" d="M296 458V476H64V460" marker-end="url(#tip)"/>
-<text x="180" y="494" text-anchor="middle">Problems go back, twice at most</text>
-<text x="180" y="524" text-anchor="middle">The last job attaches the screenshots</text>
+<rect class="amber" x="8" y="390" width="304" height="66" rx="8"/>
+<text class="name" x="20" y="411">Issue “Errors from production”</text>
+<text x="20" y="429">The memory: a decision for each error</text>
+<text x="20" y="445">A settled error that comes back can open again</text>
 
-<path class="arrow" d="M180 540V566" marker-end="url(#tip)"/>
-<rect class="green" x="8" y="568" width="344" height="66" rx="8"/>
-<text class="name" x="20" y="590">Pull request</text>
-<text x="20" y="608">Merged by the owner, or by the reviewer if the</text>
-<text x="20" y="624">rules allow it. Then it goes to production</text>
+<path class="arrow" d="M32 504V458" marker-end="url(#tip)"/>
+<text x="42" y="485">Writes its decisions on the errors</text>
 
-<text x="8" y="654">Blue: a workflow in GitHub Actions</text>
+<path class="arrow" d="M312 153H338M312 223H338M312 301H338"/>
+<path class="arrow" d="M312 67H338V502" marker-end="url(#tip)"/>
+
+<rect class="blue" x="8" y="504" width="344" height="168" rx="8"/>
+<text class="name" x="20" y="525">factory-agent</text>
+<text x="20" y="543">No schedule. One task at a time</text>
+<rect class="teal" x="20" y="556" width="88" height="34" rx="6"/>
+<text class="step" x="64" y="578">Worker</text>
+<rect class="teal" x="136" y="556" width="88" height="34" rx="6"/>
+<text class="step" x="180" y="578">Tests</text>
+<rect class="teal" x="252" y="556" width="88" height="34" rx="6"/>
+<text class="step" x="296" y="578">Reviewer</text>
+<path class="arrow" d="M108 573H134" marker-end="url(#tip)"/>
+<path class="arrow" d="M224 573H250" marker-end="url(#tip)"/>
+<path class="arrow" d="M180 590V608"/>
+<path class="arrow" d="M296 590V608H64V592" marker-end="url(#tip)"/>
+<text x="180" y="626" text-anchor="middle">Problems go back, twice at most</text>
+<text x="180" y="656" text-anchor="middle">The last job attaches the screenshots</text>
+
+<path class="arrow" d="M90 672V698" marker-end="url(#tip)"/>
+<rect class="green" x="8" y="700" width="164" height="98" rx="8"/>
+<text class="name" x="20" y="721">Pull request</text>
+<text x="20" y="739">Merged by the owner,</text>
+<text x="20" y="755">or by the reviewer if</text>
+<text x="20" y="771">the rules allow it. Then</text>
+<text x="20" y="787">it goes to production</text>
+
+<path class="arrow" d="M270 672V698" marker-end="url(#tip)"/>
+<rect class="amber" x="188" y="700" width="164" height="98" rx="8"/>
+<text class="name" x="200" y="721">Issue “Software</text>
+<text class="name" x="200" y="738">factory needs help”</text>
+<text x="200" y="756">What only the owner</text>
+<text x="200" y="772">can settle, and what</text>
+<text x="200" y="788">went wrong</text>
+
+<text x="8" y="820">Blue: a workflow. Yellow: an issue that keeps state</text>
 </svg>
