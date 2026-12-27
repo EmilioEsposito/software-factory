@@ -16,6 +16,7 @@ import github
 
 ISSUE = "Errors from production"
 TASK = "Fix errors from production"  # how the title of each such task starts
+AGAIN = "Look again at "  # and of a task about one error, after the owner looked at it
 KEEP_DAYS = 30
 KEEP = 40  # errors, because GitHub takes no text above 65,536 characters
 MAX_REASON = 100  # characters, because the issue can be public and is only a pointer
@@ -41,7 +42,7 @@ shows if it is merged. This table does not follow it.
 - **Fix in another change:** when it happens again although that change is live.
 - **Wait and see:** when it happens again.
 - **Nobody has to act:** when it gets much more frequent.
-- **You have to look:** not by themselves. It is in the issue "Software factory needs help".
+- **You have to look:** only after you answer. An issue of its own, "Factory needs help: …", says how.
 
 Not settled are **To fix next** and **Not decided yet**. The next session gets those.
 
@@ -108,6 +109,14 @@ class Record:
     def of_task(self, title: str) -> dict[int, dict]:
         """The errors that this task got, by their number in it."""
         return {e["number"]: e | {"name": n} for n, e in self.entries.items() if e["task"] == title}
+
+    def give_again(self, title: str) -> None:
+        """Let a session decide once more about the error that its title names."""
+        name = title.removeprefix(AGAIN)
+        if name in self.entries:  # A row goes away after a while.
+            known = {n: v for n, v in self.entries[name].items() if n not in ("verdict", "why")}
+            self.entries[name] = known | {"task": title, "number": 1, "given": 1, "at": now()}
+            self.save()
 
     def give(self, title: str, errors: list) -> None:
         """Write down which errors a session gets, before it starts."""

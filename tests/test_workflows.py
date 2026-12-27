@@ -15,6 +15,7 @@ import factory_agent
 import github
 import issue_task
 import lockfiles
+import needs_help
 from settings import SETTINGS
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
@@ -176,6 +177,7 @@ def test_the_job_that_holds_the_keys():
     assert needed | apps | keys == set(task["env"])
     assert failed["if"] == "${{ failure() }}"
     assert failed["run"] == "python ../factory/src/report_failure.py"
+    assert failed["env"]["TASK"] == "${{ inputs.task }}", "for a retry"
     assert failed["env"]["REASON"] == "${{ steps.task.outputs.reason }}"
     # The last step still has to run when the time is over.
     assert int(task["timeout-minutes"]) + 15 < int(job["timeout-minutes"]) <= 360
@@ -200,13 +202,17 @@ def test_the_job_that_attaches_screenshots_runs_nothing_else():
     assert job["if"] == "${{ always() && needs.task.result != 'skipped' }}"
 
 
-def test_only_the_label_gives_an_issue_to_the_agents():
+def test_only_the_label_or_a_retry_starts_the_agents():
     (job,) = SHARED["issue_task"]["jobs"].values()
     assert f"github.event.label.name == '{issue_task.LABEL}'" in job["if"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"actions": "write", "contents": "read", "issues": "write"}
     # What GitHub allows for a pull request from a fork must never start it.
-    assert caller("issue_task")["on"] == {"issues": {"types": ["labeled"]}}
+    events = {"issues": {"types": ["labeled"]}, "issue_comment": {"types": ["created"]}}
+    assert caller("issue_task")["on"] == events
+    # Other comments must not start a machine. The program checks who wrote this one.
+    assert "startsWith(github.event.comment.body, 'retry')" in job["if"]
+    assert f"github.event.issue.user.login == '{needs_help.BOT}'" in job["if"]
 
 
 # --- The files that a repository copies --------------------------------------

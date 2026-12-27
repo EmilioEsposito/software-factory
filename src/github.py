@@ -15,6 +15,7 @@ from settings import FactoryError
 
 AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
+FULL = f"{MAX_PULLS} pull requests of the agents are open, which is the limit"
 # GitHub ended these runs before their first job, for example because the agents were switched off.
 NEVER_RAN = ("skipped", "startup_failure")
 
@@ -212,52 +213,14 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
     return title
 
 
-def no_room(repo: str, errors: list[str], is_dry_run: bool) -> str | None:
-    """Why the agents cannot take these errors now, if so.
-
-    If too much waits for the owner, tell the owner, but not in a dry run.
-    """
+def no_room(repo: str) -> str | None:
+    """Why the agents cannot take errors now, if so."""
     _, busy, pulls = agents_now(repo)
     if busy:
         return "an agent is at work"
-    if len(pulls) < MAX_PULLS:
-        return None
-    if not is_dry_run:
-        why = f"waits until one of the agents' {MAX_PULLS} open pull requests is merged or closed"
-        ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *(f"{name} {why}" for name in errors))
-    return f"{len(pulls)} pull requests of the agent are open, and the limit is {MAX_PULLS}"
+    return FULL if len(pulls) >= MAX_PULLS else None
 
 
 def start_agent(repo: str, title: str, task: str) -> None:
     texts = ("-f", f"title={title}", "-f", f"task={task}")
     run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
-
-
-def ask_for_help(repo: str, run_id: str, *reasons: str) -> None:
-    """Keep one open issue, and write each reason in it once.
-
-    GitHub sends no email about a run that another run started.
-    """
-    title = "Software factory needs help"
-    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    # A reason can quote a hostile lockfile, so it is short and cannot leave the code block.
-    short = [reason.replace("`", "'")[:500] for reason in reasons]
-    listed = ("--state", "open", "--author", "app/github-actions", "--search", f"{title} in:title")
-    fields = ("--json", "number,body,comments")
-    issues = json.loads(run("gh", "issue", "list", "--repo", repo, *listed, *fields))[:1]
-    known = [text["body"] for issue in issues for text in (issue, *issue["comments"])]
-    new = "\n".join(reason for reason in short if all(reason not in text for text in known))
-    if not new:
-        return
-    body = f"```text\n{new}\n```\n\n{server}/{repo}/actions/runs/{run_id}"
-    if issues:
-        run("gh", "issue", "comment", str(issues[0]["number"]), "--repo", repo, "--body", body)
-    else:
-        create = ("gh", "issue", "create", "--repo", repo, "--title", title, "--body", body)
-        owner = settings.owner()
-        try:
-            run(*create, *(("--assignee", owner) if owner else ()))
-        except FactoryError:
-            if not owner:
-                raise
-            run(*create)  # GitHub refuses the whole issue if it cannot assign that name.

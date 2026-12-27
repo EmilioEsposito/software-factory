@@ -38,6 +38,7 @@ import dependency_factory
 import factory_agent
 import github
 import lockfiles
+import needs_help
 import read_keys
 import scorecard
 import triage
@@ -406,12 +407,19 @@ class GitHub:
             case ("api", path, "-f", body) if path.endswith("/replies"):
                 self.replies.append((path, body.removeprefix("body=")))
                 return ""
+            case ("api", "-X", "DELETE", path, "-f", "assignees[]=octocat"):
+                return ""
+            case ("api", path, "-f", "assignees[]=octocat"):
+                assert path == f"repos/owner/repo/issues/{self.pulls[-1]['number']}/assignees"
+                return ""
             case ("api", _, "-f", "reviewers[]=octocat") | ("pr", "ready" | "comment", *_):
                 return ""
         raise AssertionError(words)
 
     def read(self, path: str) -> list | dict:
         path, _, query = path.removeprefix("repos/owner/repo/").partition("?")
+        if path == "issues":
+            return []  # Nothing waits for the owner.
         if path == "pulls":
             assert query == "base=main&per_page=100"
             heads = [
@@ -524,7 +532,12 @@ def asked_owner(hub, link: str = PULL) -> str:
     (*draft, ready), (comment,) = hub.words("pr", "ready"), hub.words("pr", "comment")
     assert ready == ("worker", "pr", "ready", link) and comment[3] == link
     assert draft == ([] if link == PULL else [(*ready, "--undo")])
-    assert hub.calls[-1][-1] == "reviewers[]=octocat"
+    assert [call[-1] for call in hub.calls[-2:]] == ["reviewers[]=octocat", "assignees[]=octocat"]
+    # While the agents changed an older pull request, it did not wait for the owner.
+    taken_off = [
+        call for call in hub.calls if call[-1] == "assignees[]=octocat" and "DELETE" in call
+    ]
+    assert len(taken_off) == (link != PULL)
     assert comment[-1].startswith("@octocat, ") and "actions/runs/42" in comment[-1]
     return comment[-1]
 
@@ -1831,7 +1844,7 @@ def errors(monkeypatch, hub):
         def __init__(self, repo):
             self.repo, self.number, self.link, self.saved = repo, 3, "https://issue/3", []
             self.entries = {
-                name: {"task": ERRORS, "number": n, "given": 1, "fixes": 0}
+                name: {"task": ERRORS, "number": n, "given": 1, "fixes": 0, "trace": "https://t"}
                 for n, name in enumerate(names, 1)
             }
 
@@ -1840,7 +1853,7 @@ def errors(monkeypatch, hub):
 
     records, asked = [], []
     monkeypatch.setattr(triage, "Record", lambda repo: records.append(Record(repo)) or records[-1])
-    monkeypatch.setattr(github, "ask_for_help", lambda *given: asked.append(given))
+    monkeypatch.setattr(needs_help, "error_unclear", lambda *given: asked.append(given))
     monkeypatch.setenv("TITLE", ERRORS)
     return records, asked
 
@@ -1876,8 +1889,10 @@ def test_a_fix_can_be_taken_out_of_a_group(cloud, hub, errors):
     assert (b["pull"], b["fixes"], c["pull"]) == (None, 0, None) and asked == []
 
 
-def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys):
+def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys, monkeypatch):
     records, asked = errors
+    listed = "\n\n".join(f"## {n}. `{name}`\n\n- fact {name}" for n, name in enumerate("abc", 1))
+    monkeypatch.setenv("TASK", f"These errors happened.\n\n{listed}\n\n# 1. Decide\n\nLook.")
     cloud.turns["worker"], cloud.says = [lambda text: None], [decides("wait", "owner")]
     assert factory_agent.main() == 0
     assert (
@@ -1885,7 +1900,7 @@ def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys):
     )
     assert records[0].entries["`a`"]["verdict"] == "wait"
     assert "verdict" not in records[0].entries["`c`"], "the next session gets it"
-    assert asked == [("owner/repo", "42", "`b`: Why owner.")]
+    assert asked == [("owner/repo", "`b`", "Why owner.", "https://t", "## 1. `b`\n\n- fact b")]
 
 
 @pytest.mark.parametrize("stop", ["end_turn", "budget_reached"])
@@ -1948,3 +1963,22 @@ def test_a_copy_that_reports_wakes_the_worker_again(cloud, hub, monkeypatch):
     worker.client = SimpleNamespace(beta=SimpleNamespace(sessions=SimpleNamespace(events=events)))
     worker.id, worker.last_stop = "session_1", "0"
     assert worker.wait() == factory_agent.DONE and known == []
+
+
+def test_the_owner_can_send_an_error_back(cloud, hub, errors, monkeypatch):
+    """Its decision is open again, and the issue that asked the owner closes once it is settled."""
+    (records, asked), settled = errors, []
+    monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.append(names))
+    monkeypatch.setenv("TITLE", f"{triage.AGAIN}`b`")
+    cloud.turns["worker"], cloud.says = [lambda text: None], [decides("ignore")]
+    assert factory_agent.main() == 0
+    entries = records[0].entries
+    assert entries["`b`"]["verdict"] == "ignore" and "verdict" not in entries["`a`"]
+    assert (asked, settled) == ([], [("`b`",)])
+
+
+def test_a_task_that_works_closes_its_issue(cloud, hub, agree, monkeypatch):
+    settled = []
+    monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.append(names))
+    assert factory_agent.main() == 0
+    assert settled == [(TITLE,)]

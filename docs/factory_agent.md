@@ -222,8 +222,8 @@ An upgrade always gets a pull request of its own, and the workflows start no oth
 both would change the same lockfiles.
 
 When five are open (`MAX_PULLS` in [github.py](../src/github.py)), the workflows start nothing new.
-The issue "Software factory needs help" then lists each error that has to wait. An upgrade needs no
-line there, because its alert stays open on GitHub.
+If errors from production wait for that, [an issue](needs_help.md) says so once. An upgrade needs none,
+because its alert stays open on GitHub.
 
 ## When an agent is wrong, or gets tricked
 
@@ -293,7 +293,7 @@ agents which go in circles are stopped.
 - **Try a task again:** start it by hand. The workflows send each title once in 30 days. A run that
   GitHub skipped because the agents were off does not count.
 - **When something breaks** and there is no pull request to say so, or when an error has to wait,
-  the issue "Software factory needs help" has the reason.
+  [an issue "Factory needs help: …"](needs_help.md) has the reason, and says how to answer.
 - **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or
   [the prompts](../src/prompts) for all repositories. Then run a task to see what they do with it.
   The next run updates Anthropic's copy.

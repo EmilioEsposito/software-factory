@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import github
+import needs_help
 import triage
 from settings import SETTINGS, FactoryError
 
@@ -451,7 +452,7 @@ class Earlier:
 
 def look_back(
     record: triage.Record, errors: list[Error]
-) -> tuple[list[Error], list[str], list[str]]:
+) -> tuple[list[Error], list[tuple[Error, str]], list[str]]:
     """The errors that a session should get now, what to ask the owner, and what is settled."""
     earlier, due, ask, settled = Earlier(record.repo), [], [], []
     for error in errors:
@@ -467,7 +468,7 @@ def look_back(
                 if not verdict:
                     note = f"A session on {day} got it too, and stopped before it decided."
             else:
-                ask.append(f"{error.name}: {MAX_GIVEN} sessions had it and did not finish it")
+                ask.append((error, f"{MAX_GIVEN} sessions had it and did not finish it"))
                 record.decide(error.name, "owner", f"{MAX_GIVEN} sessions did not finish it.")
         elif verdict == "wait" and error.last > entry["last"]:
             note = f"A session on {day} chose to wait. It has happened again since. It said: {why}"
@@ -480,7 +481,7 @@ def look_back(
             if entry.get("fixes", 0) < 2:
                 note = CAME_BACK.format(answer=said)
             else:
-                ask.append(f"{error.name} still happens after a second fix")
+                ask.append((error, "it still happens after a second fix"))
                 record.decide(error.name, "owner", "It still happens after a second fix.")
         if note:
             error.note = note
@@ -492,11 +493,14 @@ def look_back(
 
 
 def make_task(errors: list[Error]) -> str:
-    listed = "\n\n".join(error.text(number) for number, error in enumerate(errors, 1))
+    return task_about("\n\n".join(error.text(n) for n, error in enumerate(errors, 1)))
+
+
+def task_about(listed: str) -> str:
     return TASK.format(errors=listed, mark=triage.MARK, together=TOGETHER, length=triage.MAX_REASON)
 
 
-def why_not(repo: str, errors: list[Error], due: list[Error], is_dry_run: bool) -> str | None:
+def why_not(repo: str, errors: list[Error], due: list[Error]) -> str | None:
     """Why no session starts, if so."""
     if not errors:
         return f"there is no error to look into from the last {DAYS} days"
@@ -504,7 +508,7 @@ def why_not(repo: str, errors: list[Error], due: list[Error], is_dry_run: bool) 
         return "every error is settled for now"
     if os.environ["AGENT_IS_ON"] != "true":
         return "the agents are switched off (`FACTORY_AGENTS`)"
-    return github.no_room(repo, [error.name for error in due[:MAX_ERRORS]], is_dry_run)
+    return github.no_room(repo)
 
 
 def main() -> None:
@@ -513,7 +517,7 @@ def main() -> None:
     record = triage.Record(repo)
     due, ask, settled = look_back(record, errors)
     given = due[:MAX_ERRORS]
-    reason = why_not(repo, errors, due, is_dry_run)
+    reason = why_not(repo, errors, due)
     count = f"{len(given)} error{'s' if len(given) > 1 else ''}"
     # The answer comes first, because the rest can be long.
     if reason:
@@ -536,8 +540,13 @@ def main() -> None:
     if is_dry_run or os.environ["AGENT_IS_ON"] != "true":
         return
     if ask:
-        github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *ask)
+        for error, why in ask:
+            needs_help.error_unclear(repo, error.name, why, error.link, error.text(1))
         record.save()
+    if reason == github.FULL:
+        needs_help.too_many_pulls(repo)
+    elif not reason or not due:
+        needs_help.settle(repo, needs_help.FULL)
     if not reason:
         title = f"{triage.TASK} ({datetime.now(UTC):%b %d, %H:%M} UTC)"
         record.give(title, given)

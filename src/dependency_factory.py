@@ -23,6 +23,7 @@ from pathlib import Path
 
 import github
 import lockfiles
+import needs_help
 from settings import FactoryError
 
 RULES = (
@@ -438,20 +439,24 @@ def main() -> int:
     run_id = os.environ["GITHUB_RUN_ID"]
     # The resolve job could have replaced this artifact, so match it to the plan job's output.
     if digest(plan_file) != os.environ["PLAN_SHA256"]:
-        github.ask_for_help(repo, run_id, "the plan changed after it was made")
+        needs_help.updates_stopped(repo, "the plan changed after it was made")
         return 1
     failed = ""
     try:
-        github.report(land(plan, update, repo, run_id, args.min_age_days))
+        said = land(plan, update, repo, run_id, args.min_age_days)
+        github.report(said)
     except Exception as error:  # Nobody watches these runs, so any failure must be reported.
         failed = github.explain(error)
         github.report(f"**Stopped:** {failed}")
-        github.ask_for_help(repo, run_id, failed)
+        needs_help.updates_stopped(repo, failed)
     finally:
         if later := plan.get("later"):
             start_run(repo, later, args.min_age_days)
     if names := stuck(plan, update):
-        github.ask_for_help(repo, run_id, f"could not update {', '.join(names)}")
+        needs_help.updates_stopped(repo, f"could not update {', '.join(names)}")
+    elif not failed and "later" not in plan and said.startswith("Merged"):
+        # A run that tries each package alone says nothing about the others.
+        needs_help.settle(repo, needs_help.UPDATES)
     return 1 if failed else 0
 
 

@@ -1,22 +1,32 @@
 #!/usr/bin/env python3
-"""Give an issue to the factory's agents once the owner puts the label on it.
+"""Give an issue to the factory's agents once the owner puts the label on it, or try again.
 
 Only an issue that the owner wrote and labelled counts. In a public repository, anybody can open an
 issue, and its text would become the agents' instructions. So nothing here reads the comments
 either. docs/issue_task.md says more.
+
+The one comment that counts is the owner's `retry`, on an issue of needs_help.py. It starts again what
+is stuck there, with what the owner wrote after that word.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import github
+import logfire_investigate
+import needs_help
+import triage
 from settings import SETTINGS
 
 LABEL = "factory"  # the workflow names it too
 MAX_TEXT = 50_000  # GitHub starts no run with more than about 65,000 characters
+MAX_TASK = 60_000  # with our own words and the owner's
+UPDATES = "dependency_factory.yml"
+OFF = "The agents are off in this repository (`FACTORY_AGENTS`), so nothing started."
 
 TASK = """\
 {body}
@@ -49,13 +59,66 @@ def refusal(issue: dict, sender: str) -> str | None:
     if len(issue["body"] or "") > MAX_TEXT:
         return f"This issue has more than {MAX_TEXT} characters, which is too long for one task."
     if os.environ.get("AGENT_IS_ON") != "true":
-        return "The agents are off in this repository (`FACTORY_AGENTS`), so nothing started."
+        return OFF
     return None
+
+
+def retry(event: dict, repo: str) -> None:
+    """Start again what is stuck, with what the owner says about it."""
+    issue, sender = event["issue"], event["sender"]["login"]
+    found = re.match(r"\s*retry\b[\s:,.]*(.*)", event["comment"]["body"], re.I | re.S)
+    if not (found and issue["title"].startswith(needs_help.START)):
+        github.report("This comment asks for no retry.")
+        return
+    if sender != SETTINGS.owner:  # No answer, because in a public repository anybody can comment.
+        github.report(f"Only {SETTINGS.owner} can ask for a retry.")
+        return
+    number, words = issue["number"], found[1].strip()
+    said, done = again(repo, needs_help.state(repo, issue), words)
+    if not done:
+        needs_help.comment(repo, number, said)
+        return
+    needs_help.comment(repo, number, f"{said}\n\n{needs_help.RETRIED}")
+    if issue["state"] == "closed":
+        github.run("gh", "api", "-X", "PATCH", f"repos/{repo}/issues/{number}", "-f", "state=open")
+    needs_help.unassign(repo, number, SETTINGS.owner)  # It waits for the agents now.
+
+
+def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
+    """Start it, and return what to answer and whether it started."""
+    runs = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows"
+    if not state:
+        return "There is nothing to try again here. The text above says what you can do.", False
+    if state.get("updates"):
+        github.run("gh", "workflow", "run", UPDATES, "--repo", repo, "--ref", "main")
+        unread = " It uses no AI, so nobody reads the rest of your comment." if words else ""
+        return f"[The check]({runs}/{UPDATES}) runs again now.{unread}", True
+    if os.environ.get("AGENT_IS_ON") != "true":
+        return OFF, False
+    if name := state.get("error"):
+        title, task = f"{triage.AGAIN}{name}", logfire_investigate.task_about(state["facts"])
+    else:
+        title, task = state["title"], state["task"]
+    if title.startswith(triage.TASK) and not triage.Record(repo).of_task(title):
+        return "A later check has these errors now, so there is nothing to try again here.", False
+    if words:
+        task += f"\n\n# What the owner of the repository says about it\n\n{words}\n"
+    if len(task) > MAX_TASK:
+        return "This is too long for one task. Say it in fewer words.", False
+    github.start_agent(repo, title, task)
+    return (
+        f"The agents [try again]({runs}/{github.AGENT}) now. You hear from them here if they need "
+        "you, or on a pull request.",
+        True,
+    )
 
 
 def main() -> None:
     # The event has the text as it was when the label came, so a later edit changes nothing.
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if "comment" in event:
+        retry(event, os.environ["GITHUB_REPOSITORY"])
+        return
     issue, repo = event["issue"], os.environ["GITHUB_REPOSITORY"]
     number = issue["number"]
     said = refusal(issue, event["sender"]["login"])
@@ -67,7 +130,7 @@ def main() -> None:
         runs = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{github.AGENT}"
         said = (
             f"The agents have this now. [The run]({runs}) has the title of this issue. It ends "
-            "with a pull request, or with the reason in the issue “Software factory needs help”. "
+            "with a pull request, or with an issue “{needs_help.START}…” that says why not. "
             f"To try again, add the label `{LABEL}` again."
         )
     github.report(said)

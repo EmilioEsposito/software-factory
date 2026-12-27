@@ -19,6 +19,7 @@ that tests and AI reviewers check, because a person who approves everything only
 - [A label gives an issue to the agents](issue_task.md).
 - [The agent triages the errors from production](logfire_investigate.md#what-it-decides): it sees all of
   them, decides what to fix first, and can fix several small ones together.
+- [Whatever waits for the owner](needs_help.md) is assigned to them, and a comment `retry` sends it back.
 - [Screenshots](factory_agent.md#screenshots) show a visible change before and after.
 - [What the owner says](lessons.md) becomes a test, a check or a rule, once a week.
 - [A scorecard](scorecard.md) shows how well the factory does, and [a skill](setup.md#7-schedule-the-weekly-skills)

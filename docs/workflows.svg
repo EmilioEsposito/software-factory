@@ -38,7 +38,7 @@
 <rect class="blue" x="8" y="120" width="304" height="66" rx="8"/>
 <text class="name" x="20" y="141">factory-issues</text>
 <text x="20" y="159">When the owner adds the label “factory”</text>
-<text x="20" y="175">Hands over: the issue's title and text</text>
+<text x="20" y="175">or comments “retry” where help is needed</text>
 
 <rect class="gray" x="8" y="198" width="304" height="50" rx="8"/>
 <text class="name" x="20" y="219">A person, by hand</text>
@@ -92,11 +92,11 @@
 
 <path class="arrow" d="M270 672V698" marker-end="url(#tip)"/>
 <rect class="amber" x="188" y="700" width="164" height="98" rx="8"/>
-<text class="name" x="200" y="721">Issue “Software</text>
-<text class="name" x="200" y="738">factory needs help”</text>
-<text x="200" y="756">What only the owner</text>
-<text x="200" y="772">can settle, and what</text>
-<text x="200" y="788">went wrong</text>
+<text class="name" x="200" y="721">Issue “Factory</text>
+<text class="name" x="200" y="738">needs help: …”</text>
+<text x="200" y="756">If there is no pull</text>
+<text x="200" y="772">request. The owner</text>
+<text x="200" y="788">comments “retry”</text>
 
-<text x="8" y="820">Blue: a workflow. Yellow: an issue that keeps state</text>
+<text x="8" y="820">Blue: a workflow. Yellow: an issue</text>
 </svg>
