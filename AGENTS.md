@@ -34,6 +34,18 @@ code cannot show, for people and for coding agents.
 - A plan or decision that was written elsewhere, such as in a Claude project, gets a summary and a link
   in this repository. Someone who has only the code has to be able to find it.
 
+## Understandable from above
+
+The owner steers at a high level and rarely reads the code line by line. So the folders, the names and
+the main diagrams should be enough to see what the system does and where each part of it is.
+
+- Call a thing by the same name in the code, the docs and the diagrams.
+- If your change makes a name, a folder or a diagram misleading, correct that in the same change. Propose
+  a larger reorganization on its own, and so any new name for something that other repositories use.
+- When the structure changes, show it before and after in the pull request.
+
+This describes the result. How to get there is your judgment.
+
 ## Workflows
 
 - A job that runs a package manager gets no secret and no permission to write. A package can run
