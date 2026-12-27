@@ -17,7 +17,7 @@ words.
 
 ## How the workflows fit together
 
-<img src="docs/workflows.svg" width="480" alt="Triggers: a person, an issue, an error in production or a security alert. The alert goes to the dark factory, where factory-dependencies merges routine updates without AI. The others, and upgrades that need new code, go to the light factory, where factory-agent ends with a pull request for the owner. The table below says the same.">
+<img src="docs/workflows.svg" width="480" alt="Triggers: a person, an issue, an error in production or a security alert. factory-dependencies sorts the alerts and merges the routine updates in the dark factory, without AI. The others, and upgrades that need new code, go to the light factory, where factory-agent ends with a pull request for the owner. The table below says the same.">
 
 | Workflow | Starts | Passes on |
 | --- | --- | --- |
@@ -79,12 +79,13 @@ in its workflows.
 
 ```text
 src
-├── triggers                      WHAT STARTS A TASK FOR THE AGENTS
+├── triggers                      WHAT FINDS WORK, NO AI
+│   ├── dependencies.py           factory-dependencies: Dependabot's security alerts
 │   ├── errors.py                 factory-errors: new errors in production
 │   └── issues.py                 factory-issues: a label or a comment of the owner
 │
 ├── dark_factory                  A SCRIPT, NO AI
-│   └── update_dependencies.py    factory-dependencies: sorts the alerts, updates, tests and merges
+│   └── update_dependencies.py    the next jobs of factory-dependencies: update, test and merge
 │
 ├── light_factory                 AI AGENTS, AND A PERSON READS THE CHANGE
 │   ├── agent_task.py             factory-agent: takes one task from its first message to the merge
@@ -101,10 +102,11 @@ src
     └── ...                       GitHub, the settings, and the issues for the owner
 ```
 
-- **A trigger** finds work and starts a task. It uses no AI. A person can also start one by hand.
+- **A trigger** finds work and hands it on. The alerts go two ways: a routine update to the dark factory, and
+  an upgrade that needs new code to the light one. A person can also start a task by hand.
 - **The dark factory** is one program and `shared/lockfiles.py`, which checks the updates of the agents, too.
-  It finds its own work, because its three steps share one plan: `plan` sorts the alerts, `resolve` raises the
-  versions, and `land` tests and merges. A test makes sure that it uses nothing from the light factory.
+  It follows the plan of `triggers/dependencies.py`: `resolve` raises the versions, and `land` tests and merges.
+  A test makes sure that it uses nothing from the light factory.
 - **[The agents](src/light_factory/agents)** have an overview with the prompt, tools and subagents of each one.
   Anthropic's console shows a copy, which each run overwrites.
 

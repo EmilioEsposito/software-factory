@@ -35,12 +35,12 @@ from test_update_dependencies import (
     wired,
 )
 
-from dark_factory import update_dependencies
 from light_factory import agent_task, checks
 from light_factory.helpers import bots, read_keys
 from light_factory.platforms import claude, common
 from shared import github, lockfiles, needs_help, triage
 from shared.settings import FOLDER, SETTINGS, FactoryError, Hold
+from triggers import dependencies
 from weekly import scorecard
 
 TITLE, TASK = "Upgrade `webby` to 2.0.0", "Move it, and change the code."
@@ -622,7 +622,7 @@ def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
 def test_both_agents_get_the_facts_of_each_alert(cloud, hub, agree, monkeypatch):
     """The bots cannot open an alert, so the reviewer could not confirm the first fixed version."""
     alerts = [alert(fix="2.0.0", number=7), alert(fix="1.5.0", number=8)]
-    title, task = update_dependencies.agent_task(alerts, "That is a new major version.")
+    title, task = dependencies.agent_task(alerts, "That is a new major version.")
     monkeypatch.setenv("TITLE", title)
     monkeypatch.setenv("TASK", task)
     assert agent_task.main() == 0

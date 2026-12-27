@@ -76,6 +76,12 @@ NAMES = {
 
 LOCKS = [*UV_PROJECTS, NPM_LOCK]
 MANIFESTS = [*UV_PROJECTS.values(), NPM_MANIFEST]
+
+
+def read_files(root: Path = Path()) -> dict[str, str]:
+    return {path: (root / path).read_text() for path in [*LOCKS, *MANIFESTS]}
+
+
 # Characters that pnpm writes as an escape, because some readers take them for a line break.
 CONTROL = re.compile("[\x00-\x09\x0b-\x1f\x7f-\xa0\u2028\u2029\ufeff]")
 MIN_AGE_DAYS = 3
