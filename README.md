@@ -11,7 +11,7 @@ the change and a second one reviews it. Two GitHub bots open, approve and merge 
 | [Dependency factory](docs/dependency_factory.md) | Every day, on open Dependabot alerts | Raises the version, checks each package against npm or PyPI, and merges when the tests pass. No AI is involved | Nobody. Fixed rules and the tests decide |
 | [Factory agent](docs/factory_agent.md) | On a task, from one of the other three or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
 | [A task from an issue](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | Gives the agent that issue | The same |
-| [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent all open errors, as facts without their text. It decides what to fix first | The same |
+| [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent the errors that are not settled yet, as facts without their text. It decides what to fix first | The same |
 
 ## How the workflows fit together
 
@@ -22,12 +22,19 @@ Three workflows look for work, and each hands it to the same one, `factory-agent
 | Workflow | Starts | Passes on |
 | --- | --- | --- |
 | [factory-dependencies](docs/dependency_factory.md) | Every day at 09:37 UTC, or by hand | At most one upgrade per run to the agent. If a group of updates fails the tests, it starts itself again to try each one alone |
-| [factory-errors](docs/logfire_investigate.md) | Every day at 13:00 and 22:30 UTC, or by hand | All open errors as one task. The agent picks what to fix first |
+| [factory-errors](docs/logfire_investigate.md) | Every day at 13:00 and 22:30 UTC, or by hand | As one task, only the errors that the issue "Errors from production" does not call settled. If there are none, it starts no agent. The agent picks what to fix first |
 | [factory-issues](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | The title and the text of the issue |
 | [factory-agent](docs/factory_agent.md) | Only when one of these three or a person starts it. It has no schedule | A pull request, with [screenshots](docs/factory_agent.md#screenshots) of a visible change. [Its own picture](docs/factory_agent.md) shows how the two agents work on it |
 
 - **What the agent gets** is always just a title and a task in words. The other workflows share no files
   or keys with it.
+- **An issue is the memory for errors.** Logfire shows the same errors for days, also those that are
+  fixed. So `factory-errors` first reads the issue "Errors from production", leaves out what is settled,
+  and notes there what it hands over. When that task ends, a program in `factory-agent` writes the
+  agent's decision on each error into the issue. A settled error is handed over again only
+  [if it comes back](docs/logfire_investigate.md#what-it-decides).
+- **The owner's list** is another issue, "Software factory needs help". It gets what only the owner can
+  settle, and what went wrong.
 - **One task at a time.** Tasks from an issue or a person wait in line. The two scheduled workflows hand
   over nothing while the agent is busy or has 5 pull requests open, and look again at their next run.
 - **The times** are the ones in [the example](example/.github/workflows), and each repository can change
