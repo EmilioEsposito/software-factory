@@ -49,6 +49,11 @@ MAX_OUTPUT = 50 * 2**20
 # this log and does what it can.
 PREPARE = f"{FOLDER}/container.sh"
 PREPARED = "/tmp/container.log"
+# This writes what the worker pushed again. OpenAI hands over only files from a turn that completed.
+WRITE = f"git -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main"
+MORE_CENTS = 25  # for a worker that was stopped at its limit, to hand over what it had pushed
+KEEP_MINUTES = 30 * 24 * 60  # how long the owner can open a session, which is OpenAI's maximum
+SESSIONS = "https://platform.openai.com/logs?api=agents"
 
 # What the worker's `origin` does with a push. GitHub has the same rules, and the program checks what
 # comes out, so these are only here to tell the worker at once.
@@ -229,7 +234,8 @@ class Agent:
         self.answered, self.to_open = set(), None
         self.said = None  # its last message, if we had to ask for its commits after that
         self.updates = 0  # how often the container got what is new on GitHub
-        # The session is gone at the end, so all that the owner can look at is the run.
+        self.at_rest = False  # whether nothing runs in its session
+        # OpenAI does not say how to link to one session. The run names it.
         run = f"{bot.repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         self.link = f"{os.environ['GITHUB_SERVER_URL']}/{run}"
         self.temporary = tempfile.TemporaryDirectory()
@@ -239,7 +245,7 @@ class Agent:
         except BaseException:
             self.close()  # nobody else knows about what is there already
             raise
-        github.report(f"The {kind} is at work on Codex, in session `{self.id}`")
+        github.report(f"The {kind} is at work on Codex, in session `{self.id}` of {SESSIONS}")
 
     def start(self, commit: str, title: str, text: str, keys: dict[str, str]) -> None:
         agents, kind, bot = self.client.beta.agents, self.kind, self.bot
@@ -279,7 +285,7 @@ class Agent:
     def wake(self, text: str, cents: int) -> str:
         """Continue the worker's session, with what is new on GitHub in its `origin`."""
         sessions = self.client.beta.agents.sessions
-        self.limit = cents
+        self.limit, self.at_rest = cents, False
         self.check_limit(sessions.update(self.id, spend_control={"limit": cents}))
         self.tell(f"{self.send_news()}{text}")
         return self.finish()
@@ -294,15 +300,38 @@ class Agent:
     def finish(self) -> str:
         """Wait until the agent stops, and return DONE or why it stopped early."""
         stopped = self.wait()
-        if self.kind == "worker" and stopped == DONE:
+        if self.kind == "worker":
             try:
-                self.hand_over()
+                if stopped == DONE:
+                    self.hand_over()
+                elif self.has_output():
+                    self.save_work()
             except FactoryError as error:
-                stopped = f"its work did not get to GitHub: {error}"
+                lost = f"its work did not get to GitHub: {error}"
+                stopped = lost if stopped == DONE else f"{stopped}, and {lost}"
+        self.at_rest = True
         github.report(f"The {self.kind} stopped: {stopped}. Cost: ${self.cents() / 100:.2f}")
         if self.kind == "worker" and SETTINGS.agents.worker_mcps:
             github.report(self.lookups())
         return stopped
+
+    def save_work(self) -> None:
+        """Hand over what a worker had pushed when it was stopped early."""
+        from openai import OpenAIError
+
+        sessions = self.client.beta.agents.sessions
+        try:
+            self.last_turn = self.newest_turn().id
+            self.limit += MORE_CENTS
+            self.check_limit(sessions.update(self.id, spend_control={"limit": self.limit}))
+            self.tell(
+                f"You were stopped. Run this, and nothing else. Then stop.\n\n```bash\n{WRITE}\n```"
+            )
+            if (stopped := self.wait(minutes=5)) != DONE:
+                raise FactoryError(f"asked for its commits, it stopped: {stopped}")
+            self.hand_over()
+        except OpenAIError as error:
+            raise FactoryError(f"OpenAI answered with {type(error).__name__}") from None
 
     def lookups(self) -> str:
         """What the log says about `worker_mcps`."""
@@ -315,17 +344,20 @@ class Agent:
         failed = [call.server_label for call in calls if call.error or call.status != "completed"]
         return lookups([call.server_label for call in calls], failed)
 
-    def wait(self) -> str:
+    def newest_turn(self):
+        turns = self.client.beta.agents.sessions.turns.list(self.id, order="desc")
+        return next((turn for turn in turns if not turn.subagent_id), None)
+
+    def wait(self, minutes: int | None = None) -> str:
         agents = self.client.beta.agents
-        deadline = time.monotonic() + MAX_MINUTES * 60
+        deadline = time.monotonic() + (MAX_MINUTES if minutes is None else minutes) * 60
         while time.monotonic() < deadline:
             time.sleep(20)
             session = agents.sessions.retrieve(self.id)
             if session.status in ("failed", "budget_reached"):
                 return session.error or session.status
             # "idle" can also mean that the container is not ready, so only a turn shows the end.
-            turns = agents.sessions.turns.list(self.id, order="desc")
-            turn = next((turn for turn in turns if not turn.subagent_id), None)
+            turn = self.newest_turn()
             if turn and turn.id == self.last_turn:
                 continue  # it has not seen the newest message yet
             if turn is None:
@@ -376,7 +408,7 @@ class Agent:
                 raise FactoryError(
                     f"your push did not write {OUTPUT}, which is what gets to GitHub. Push to "
                     f"`origin` and look at what it prints. If the file is still not there, run "
-                    f"`git -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main`. "
+                    f"`{WRITE}`. "
                     "Then call this again"
                 )
             self.to_open = fields
@@ -470,8 +502,7 @@ class Agent:
         said = self.last_message()
         self.tell(
             f"Your commits did not arrive, because OpenAI did not publish `{OUTPUT}`. Run this:\n\n"
-            f"```bash\ngit -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main\n"
-            "```\n\nDo nothing else, and leave the file there. Then say in one sentence what had "
+            f"```bash\n{WRITE}\n```\n\nDo nothing else, and leave the file there. Then say in one sentence what had "
             "happened to it."
         )
         if (stopped := self.wait()) != DONE:
@@ -546,15 +577,21 @@ class Agent:
         return " ".join(self.last_message().split())[:500] or "it said nothing"
 
     def close(self) -> None:
-        """Delete the token, the copy of the repository, and the session.
+        """Delete the token and the copy of the repository. The owner can still open the session.
 
-        OpenAI keeps the container of a session alive, and it costs money for as long as it runs.
+        OpenAI stops the container of a session that is idle. One that could still be at work has to go,
+        because it costs money.
         """
         self.temporary.cleanup()
-        agents = self.client.beta.agents
+        agents, keep = self.client.beta.agents, False
+        if self.at_rest:
+            expires = {"anchor": "last_active_at", "minutes": KEEP_MINUTES}
+            with contextlib.suppress(Exception):
+                agents.sessions.update(self.id, expires_after=expires)
+                keep = True
         for delete, what in (
             (agents.vaults.delete, self.vault),
-            (agents.sessions.delete, self.id),
+            (agents.sessions.delete, None if keep else self.id),
             (self.client.files.delete, self.file),
         ):
             if what:

@@ -54,15 +54,20 @@ agent can do on one and not on another, and why.
 
 The worker's `origin` on Codex is a copy of the repository in its container. When it stops, OpenAI
 publishes what it pushed there as a file. The program puts the commits into Git's store without
-checking them out, takes only the branches of the factory, and pushes those as the worker's bot. So a worker
-that is stopped early, for example at its limit, leaves nothing on GitHub. Before a fix, the program
+checking them out, takes only the branches of the factory, and pushes those as the worker's bot. Before a fix, the program
 puts what is new on GitHub into the container.
 
 The program opens no pull request while the container lacks that file. It tells the worker, which can
 push again. If the file still does not arrive, the program asks the worker once to write it again, and
 otherwise the failed run says what OpenAI published.
 
-Cancelling a run skips that deletion. The session then has to be deleted by hand.
+A worker that is stopped early, for example at its limit, gets one more message if it had pushed something:
+write that file again, for at most 25 cents more. So what it had pushed still gets to GitHub.
+
+The session stays in [OpenAI's logs](https://platform.openai.com/logs?api=agents) for 30 days, with the ID
+that the run names. The program deletes the token and the file with the repository at the end. OpenAI
+stops the container of an idle session itself. The program deletes a session that could still be at work, but
+cancelling a run skips that. Then delete it by hand.
 
 ### How a review works on `claude-gha`
 

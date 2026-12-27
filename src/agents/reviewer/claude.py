@@ -16,6 +16,7 @@ TOOLS = {
     "bash": "auto",
 }
 
+OWN_TOOLS = {}  # The prompt tells it that it cannot open the screenshots.
 GITHUB_TOOLS = ("pull_request_review_write", "add_comment_to_pending_review")
 
 SUBAGENTS = None  # A review is one judgment about one change, so it has nothing to divide.

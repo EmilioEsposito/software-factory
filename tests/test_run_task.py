@@ -1,11 +1,13 @@
 """Offline checks for the workflow that takes a task to a merge with two AI agents."""
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
 import re
 import shutil
+import struct
 import threading
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,8 +17,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
+from anthropic.types.beta.sessions import BetaManagedAgentsUserCustomToolResultEventParams
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+from pydantic import TypeAdapter
 from test_dependency_factory import (
     APP,
     PACKAGES,
@@ -69,6 +73,7 @@ class Cloud:
         self.sessions: dict[str, dict] = {}
         self.cents = {"worker": 99.2, "reviewer": 100}
         self.files: list[tuple[str, bytes]] = []  # what the worker saved to show
+        self.calls: list[dict] = []  # of the functions that run in the program
         self.says = ["I start.", "The {kind}\nsays why."]
 
     def answer(self, method: str, path: str, body: dict, token: str) -> dict | None:
@@ -150,6 +155,8 @@ class Cloud:
             parts = [{"type": "text", "text": text.format(**session)} for text in said[page:][:1]]
             found = [{"id": "1", "type": "agent.message", "content": parts}] if parts else []
             return {"data": found, "next_page": str(page + 1) if said[page + 1 :] else None}
+        if "agent.custom_tool_use" in str(query):
+            return {"data": self.calls, "next_page": None}
         if "session.error" in str(query):
             error = {"type": "billing_error", "message": "Private.", "retry_status": {"type": "x"}}
             found = [{"id": "1", "type": "session.error", "error": error}]
@@ -162,7 +169,7 @@ class Cloud:
     def act(self, session: dict, events: list[dict]):
         if events[0]["type"] == "user.interrupt":
             return
-        text = events[0].get("content", [{"text": ""}])[0]["text"]
+        text = events[0].get("content", [{}])[0].get("text", "")
         stop = self.turns[session["kind"]].pop(0)(text) or "end_turn"
         event = {"id": f"event_{len(self.requests)}", "type": "session.status_idle"}
         event["stop_reason"] = stop if isinstance(stop, dict) else {"type": stop}
@@ -1280,7 +1287,8 @@ def test_the_agents_can_do_little():
         "reviewer": {"pull_request_review_write", "add_comment_to_pending_review"},
     }
     for kind, names in on_github.items():
-        here, there = claude.definition(kind, "owner/repo", "a-model")["tools"]
+        here, there, *own = claude.definition(kind, "owner/repo", "a-model")["tools"]
+        assert [tool["name"] for tool in own] == ["view_screenshot"] * (kind == "worker")
         assert here["default_config"] == there["default_config"] == {"enabled": False}
         policies = [
             {tool["name"]: tool["permission_policy"]["type"] for tool in tools["configs"]}
@@ -1303,9 +1311,9 @@ def test_only_a_worker_whose_repository_wants_it_can_look_up_documentation(monke
     assert "context7" not in str(claude.definition("reviewer", "o/r", "m")).lower()
     found = claude.definition("worker", "o/r", "m")
     assert found["mcp_servers"][:-1] == without["mcp_servers"]
-    assert found["tools"][:-1] == without["tools"]
+    docs = next(t for t in found["tools"] if t.get("mcp_server_name") == "context7")
+    assert [tool for tool in found["tools"] if tool != docs] == without["tools"]
     assert found["mcp_servers"][-1]["url"] == "https://mcp.context7.com/mcp"
-    docs = found["tools"][-1]
     assert docs["mcp_server_name"] == "context7" and docs["default_config"] == {"enabled": False}
     policies = {tool["name"]: tool["permission_policy"]["type"] for tool in docs["configs"]}
     assert policies == {"resolve-library-id": "auto", "query-docs": "auto"}
@@ -1558,6 +1566,44 @@ def test_a_call_that_needs_a_person_is_refused_once(cloud, hub):
     calls = [[event["tool_use_id"] for event in events] for events in answers]
     assert calls == [["one", "two"], ["three"]]
     assert all(event["result"] == "deny" for events in answers for event in events)
+
+
+def png(width: int) -> bytes:
+    return b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, 9) + b"the rest"
+
+
+@pytest.mark.parametrize(
+    ("name", "says"),
+    [
+        ("page-after.png", None),
+        ("../page-after.png", "There is no '../page-after.png' in"),
+        ("tall.png", "It has more than 8000 pixels"),
+        ("notes.png", "Only a PNG can be shown"),
+        ("large.png", "It is larger than"),
+    ],
+)
+def test_the_worker_can_look_at_its_own_screenshots(cloud, hub, monkeypatch, name, says):
+    monkeypatch.setattr(claude, "MAX_PICTURE", 100)
+    cloud.files = [
+        ("page-after.png", b"old"),
+        ("page-after.png", png(390)),
+        ("tall.png", png(9000)),
+    ]
+    cloud.files += [("notes.png", b"AGENTS.md"), ("large.png", png(390) * 9)]
+    asks = {"type": "requires_action", "event_ids": ["look", "other"]}
+    use = {"type": "agent.custom_tool_use", "name": "view_screenshot", "input": {"name": name}}
+    cloud.calls = [{"id": "look", **use}, {"id": "earlier", **use}]
+    cloud.turns["worker"] = [lambda text: asks, lambda text: "refusal"]
+    assert run_task.main() == 1
+    ((shown, refused),) = [b["events"] for b in cloud.sent("/v1/sessions/session_1/events")]
+    TypeAdapter(BetaManagedAgentsUserCustomToolResultEventParams).validate_python(shown)
+    assert shown["custom_tool_use_id"] == "look"
+    assert (refused["tool_use_id"], refused["result"]) == ("other", "deny")
+    (content,) = shown["content"]
+    if says:
+        assert shown["is_error"] and says in content["text"]
+    else:
+        assert base64.b64decode(content["source"]["data"]) == png(390)
 
 
 def test_an_agent_that_takes_too_long_is_stopped(cloud, hub, agree, monkeypatch):

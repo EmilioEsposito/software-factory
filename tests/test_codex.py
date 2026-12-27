@@ -182,9 +182,23 @@ def test_a_reviewer_on_codex_can_approve_a_change(openai, hub, cloud, capsys):  
         "account",
     )
     assert "The reviewer stopped: done. Cost: $0.42" in capsys.readouterr().out
-    # Nothing stays there: not the token, not the container, and not the code.
-    gone = ["/vaults/vault_1", "/agents/sessions/session_1", "/files/file_1"]
-    assert openai.deleted() == gone
+    # The token and the copy of the code go. The owner can open the session for 30 days.
+    assert openai.deleted() == ["/vaults/vault_1", "/files/file_1"]
+    expires = {"anchor": "last_active_at", "minutes": 43200}
+    assert openai.sent("/agents/sessions/session_1") == [{"expires_after": expires}]
+
+
+def test_a_session_that_cannot_expire_is_deleted(openai, hub, monkeypatch):  # noqa: F811
+    """OpenAI refuses the setting where it is not available, and the session would stay for ever."""
+    known = openai.answer
+
+    def answer(method, path, body):
+        assert "expires_after" not in body
+        return known(method, path, body)
+
+    monkeypatch.setattr(openai, "answer", answer)
+    assert run_task.main() == 0
+    assert "/agents/sessions/session_1" in openai.deleted()
 
 
 def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa: F811
@@ -350,6 +364,7 @@ class Container(OpenAI):
         self.turn, self.calls, self.files = 0, [], []
         self.results: list[dict] = []
         self.shown: dict[str, bytes] = {}  # its screenshots
+        self.stopped: dict = {}  # how the session looks when it was stopped early
 
     def path(self, name: str):
         return self.folder / name.removeprefix("/workspace/")
@@ -394,9 +409,12 @@ class Container(OpenAI):
                     if event["type"].endswith("message"):
                         self.begin(event["input"][0]["content"][0]["text"])
             case "POST", "":
+                if "spend_control" not in body:
+                    return found
+                self.stopped = {}
                 return self.session({"spend_control": {**self.spend, **body["spend_control"]}})
             case "GET", "":
-                return self.session({"required_actions": self.calls})
+                return self.session({"required_actions": self.calls, **self.stopped})
             case "GET", "/turns":
                 status = "waiting" if self.calls else "completed"
                 turns = [{"id": "copy", "status": "completed", "subagent_id": "a"}]
@@ -458,7 +476,7 @@ def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa:
     ((result,), (session,)) = worker.results, worker.sent("/agents/sessions")
     assert result["success"] and result["call_id"] == "call_1"
     assert "create_pull_request" in session["agent"]["instructions"]
-    assert worker.deleted() == ["/vaults/vault_1", "/agents/sessions/session_1", "/files/file_1"]
+    assert worker.deleted() == ["/vaults/vault_1", "/files/file_1"]
 
 
 @pytest.mark.parametrize(
@@ -545,7 +563,7 @@ def test_a_fix_starts_from_what_is_new_on_github(worker, hub, cloud):  # noqa: F
     assert hub.replies == [("repos/owner/repo/pulls/9/comments/500/replies", "Done.")]
     assert len(hub.tested) == 2 and len(hub.merges) == 1
     # The limit is for the whole session: all but what the review cost.
-    (update,) = worker.sent("/agents/sessions/session_1")
+    update, _ = worker.sent("/agents/sessions/session_1")
     assert update == {"spend_control": {"limit": 400}}
 
 
@@ -623,6 +641,27 @@ def test_a_worker_that_deleted_its_commits_writes_them_again(worker, hub):  # no
     worker.works = [work, again]
     assert run_task.main() == 0
     assert len(hub.merges) == 1 and len(hub.pulls) == 1
+
+
+def test_what_a_worker_had_pushed_at_its_limit_gets_to_github(worker, hub):  # noqa: F811
+    def work(text):
+        worker.commit(UPGRADE)
+        worker.stopped = {"status": "budget_reached"}
+
+    def again(text):
+        worker.sh(re.search(r"```bash\n(.*)\n```", text)[1])
+
+    worker.works = [work, again]
+    assert run_task.main() == 1
+    assert hub.git("show", f"{BRANCH}:package.json") == UPGRADE["package.json"].strip()
+    first, _ = worker.sent("/agents/sessions/session_1")
+    assert first == {"spend_control": {"limit": 525}}
+
+
+def test_a_worker_that_pushed_nothing_before_it_was_stopped_is_left_alone(worker, hub):  # noqa: F811
+    worker.works = [lambda text: setattr(worker, "stopped", {"status": "budget_reached"})]
+    assert run_task.main() == 1
+    assert len(worker.told) == 1
 
 
 def test_the_worker_hears_that_its_push_left_nothing(worker, hub):  # noqa: F811

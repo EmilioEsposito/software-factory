@@ -36,18 +36,18 @@ its reason. [test_parity.py](../../tests/test_parity.py) compares what the progr
 
 | | On `claude` | On `codex` | Why |
 | --- | --- | --- | --- |
-| **Pictures** | The worker cannot look at one, so it never sees its own screenshots | It can | Anthropic's `read` tool would show them, but it also takes the `AGENTS.md` beside a file as instructions, even in a stranger's package |
-| **Subagents** of the worker | Copies of itself, and agents that it defines. They have all of its tools and its model | They lack the two GitHub tools, and the worker can choose their model | OpenAI gives a subagent no functions, and has no setting for the model |
+| **Pictures** | The worker sees the screenshots that it saved, through a tool of this program. The reviewer sees none | Both see any picture in their container | Anthropic's own `read` tool would show all of them, but it also takes the `AGENTS.md` beside a file as instructions, even in a stranger's package |
+| **Subagents** of the worker | They have all of its tools and its model | They lack the two GitHub tools, which they are told not to use anyway. The worker can choose their model | OpenAI gives a subagent no functions, and has no setting for the model |
 | **Repository** | Cloned from GitHub, through a token that stays outside | A copy that the program sends. GitHub cannot be reached | A running container at OpenAI never gets a new token, and one lasts an hour |
 | **History** at the start | Short, about 50 commits. The worker is told how to fetch the rest | The newest 500 commits of `main` and the branches of the factory | Anthropic makes the clone. OpenAI takes at most 50 MiB |
-| **Work of a worker that is stopped early** | Whatever it pushed is on GitHub | Nothing is on GitHub | The program pushes for the worker on Codex, after it stops |
+| **Work of a worker that is stopped early** | What it had pushed is on GitHub | The same, but the program first asks it for that, with up to 25 cents more. If that fails too, nothing is on GitHub | OpenAI hands over files only when a turn completes |
 | **Container** | Ubuntu with Postgres and a browser. We saw 4 processors and 15 GB of memory | Debian without them. We saw 3 processors and 5 GB | Each platform brings its own |
 | **`container.sh`** | The worker runs it, and can change the system at any time | The program runs it first. Then only the repository and `/tmp` can be written | Anthropic has no step before the start |
 | **Local servers** | Every command reaches them | Only commands outside the sandbox do, which [the prompt](worker/prompt_codex.md) says | Codex puts its commands into a sandbox |
 | **Sign-in tests in a browser** | Can work | Fail if they need a certificate of their own, because its list of trusted ones cannot be changed | OpenAI's container |
 | **Keys for tests** | The real key goes only into a header | OpenAI does not say if it also goes into the body of a request | OpenAI has no setting for it |
 | **Spending limit** | Anthropic stops the agent there | It can cost more, because OpenAI's count can lag behind | OpenAI calls it "best effort" |
-| **Later look** at a session | In Anthropic's console | Not possible | OpenAI keeps the container alive as long as the session, so the program deletes both |
+| **Later look** at a session | In [Anthropic's console](https://platform.claude.com), with a link in the run | In [OpenAI's logs](https://platform.openai.com/logs?api=agents) for 30 days, by the ID in the run. Not if the run was cancelled or broke off | OpenAI keeps a session for 30 days at most |
 
 ### The reviewer on `claude-gha`
 
@@ -61,10 +61,13 @@ the same reason, this reviewer can do less than the other two:
 | **Repository** | All of it, with its history | Both sides of the change, the diffs, and the packages that the lockfiles add or remove |
 | **Review** | Submitted with GitHub's tools | Its answer, which the program checks and submits |
 | **Paid** | At the API, up to the limit of the task | From one person's Claude plan. When that is used up, there is no review and the owner decides |
-| **Later look** at a session | On `claude` only | Not possible |
+| **Later look** at a session | Yes, as above | Not possible |
 
 ### Not tried yet
 
-- An agent that the worker on Claude defines itself, in a real task.
+- The worker's look at its own screenshots on Claude, in a real task.
+- What a session on Codex costs after its end, until OpenAI stops its container.
+- Handing over the work of a worker that was stopped early, on Codex.
+- An agent that the worker on Claude defines itself, in a real task. It worked in a small test.
 - Tests that need Postgres, on Codex.
 - Whether the log's count of Context7 on Codex includes the calls of subagents. On Claude it does not.

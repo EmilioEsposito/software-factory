@@ -1,5 +1,4 @@
-# You cannot see pictures
+# Looking at your screenshots
 
-No tool of yours opens a picture here, not even a screenshot that you took. So check each view, with your
-marks on it, by what the browser says: its `snapshot`, and the sizes, positions and colors of the elements
-that you changed. Under "Not checked", say that nobody has looked at the screenshots yet.
+`view_screenshot` shows you a PNG from the folder for screenshots, by its name. No other tool shows you a
+picture, so save there what you want to look at, and delete what the owner does not need before you stop.

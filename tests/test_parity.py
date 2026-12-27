@@ -20,7 +20,7 @@ LIST = Path(__file__).parents[1] / "src/agents/README.md"
 HELP = "Do the same on the other platform, or add the difference and its reason to src/agents/README.md"
 # What each file of an agent says, besides what both have to say.
 ONLY_ON = {
-    "claude": {"NAME", "TOOLS"},  # Codex brings its tools, with no choice between them
+    "claude": {"NAME", "TOOLS", "OWN_TOOLS"},  # Codex brings its tools, with no choice between them
     "codex": {"WEB_SEARCH"},  # on Claude, a tool that TOOLS does not name is off
 }
 
@@ -34,7 +34,9 @@ def listed() -> set[str]:
 def on_claude(kind: str) -> dict:
     agent = claude.definition(kind, "o/r", "m")
     network = claude.environment(kind)["config"]["networking"]
-    own, *servers = agent["tools"]
+    own, *others = agent["tools"]
+    servers = [tools for tools in others if tools["type"] == "mcp_toolset"]
+    functions = [tool["name"] for tool in others if tool["type"] == "custom"]
     names = {
         tools["mcp_server_name"]: {tool["name"] for tool in tools["configs"]} for tools in servers
     }
@@ -43,7 +45,7 @@ def on_claude(kind: str) -> dict:
         "GitHub tools": names.pop("github"),
         "MCP servers": names,
         "Web": bool(tools & {"web_search", "web_fetch"}),
-        "Pictures": "read" in tools,
+        "Pictures": functions,
         "Can start subagents": bool(agent["multiagent"]),
         "Effort": agent["model"]["effort"],
         "Hosts": set(network["allowed_hosts"]),
@@ -69,7 +71,7 @@ def on_codex(kind: str) -> dict:
         "GitHub tools": functions | servers.pop("github", set()),
         "MCP servers": servers,
         "Web": web != "disabled",
-        "Pictures": True,  # Codex always has a tool for that
+        "Pictures": ["view_image"],  # which Codex always has
         "Can start subagents": agent["multi_agent"]["enabled"],
         "Effort": agent["reasoning"]["effort"],
         "Hosts": set(network["allowed_domains"]),
