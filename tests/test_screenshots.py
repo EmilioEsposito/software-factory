@@ -112,6 +112,19 @@ def test_after_a_fix_only_what_is_new_is_uploaded(objects):
     )
 
 
+def test_a_later_task_replaces_only_what_failed(objects):
+    def after(body: str, task: str, *files: File) -> str:
+        found = Screenshots(task)
+        found.add([*files], objects)
+        return found.put_into(body)
+
+    seen = after("It moves.", "1-1", file("page-after.png"))
+    failed = after(seen, "2-1", file("menu.png", b"<html>"))
+    assert "`menu.png` is not" in failed
+    fixed = after(failed, "3-1", file("menu.png"))
+    assert "`menu.png` is not" not in fixed and fixed.startswith(seen) and "3-1" in fixed
+
+
 def test_a_change_that_nobody_sees_gets_no_section(objects):
     assert shown(objects) == "It moves."
 

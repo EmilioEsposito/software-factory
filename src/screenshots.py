@@ -28,6 +28,7 @@ MAX_FILES = 12  # for one task
 MAX_SIZE = 10 * 2**20
 VIDEOS = ("mp4", "webm")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\.(png|jpg|gif|webp|mp4|webm)")
+SECTION = re.compile(r"\s*<!-- screenshots (\S+) -->.*?<!-- end screenshots \1 -->", re.DOTALL)
 
 
 class File(NamedTuple):
@@ -134,6 +135,8 @@ class Screenshots:
         body = old.sub("", body)
         if not self.links and not self.problems:
             return body
+        if self.links:  # An earlier task that has only problems to show is settled by now.
+            body = SECTION.sub(lambda old: old[0] if "](" in old[0] else "", body)
         parts = [self.start, "## Screenshots", *self.views()]
         parts += ["\n".join(f"- {problem}" for problem in dict.fromkeys(self.problems))]
         return "\n\n".join([body, *filter(None, parts), self.end])
