@@ -19,6 +19,7 @@ that tests and AI reviewers check, because a person who approves everything only
 - [A label gives an issue to the agents](issue_task.md).
 - [The agent triages the errors from production](logfire_investigate.md#what-it-decides): it sees all of
   them, decides what to fix first, and can fix several small ones together.
+- [Screenshots](factory_agent.md#screenshots) show a visible change before and after.
 - [A scorecard](scorecard.md) shows how well the factory does.
 - [Risk ratings](risk.md) collect what the factory needs to know before code can merge alone. They only
   observe.

@@ -32,6 +32,7 @@ import codex
 import github
 import lockfiles
 import scorecard
+import screenshots
 import triage
 from agents import DONE, Bot, Platform, worker_keys
 from checks import Problem, check_change, check_tests, shortened
@@ -93,6 +94,7 @@ class Task:
         self.platforms = {kind: platform(kind) for kind in self.bots}
         self.keys = worker_keys(token)
         self.agents = []
+        self.screenshots = screenshots.Screenshots(f"{run}-{attempt}")
         # The commit that was checked last, what changes in its lockfiles, and if the tests passed
         self.commit, self.moves, self.passed = None, None, False
         # What the last review says, and about which commit
@@ -217,6 +219,7 @@ class Task:
                 raise FactoryError(f"the worker did not finish: {stopped}")
             if not (pull := self.find_pull()):
                 raise FactoryError("somebody closed the pull request")
+            self.show(worker, pull)
             # An argument can convince a reviewer, but not a program or a test.
             if pull["head"]["sha"] == self.commit and not self.passed:
                 said = self.last_words(worker)
@@ -329,6 +332,18 @@ class Task:
         path = f"repos/{self.repo}/pulls/{pull['number']}"
         new = ("-f", f"title={title}", "-f", f"body={text}")
         self.on_github("worker", "api", "-X", "PATCH", path, *new)
+
+    def show(self, worker, pull: dict) -> None:
+        """Put the worker's screenshots into the pull request. The task goes on without them."""
+        try:
+            self.screenshots.add(worker.files(), self.bots["worker"].token)
+            body = self.screenshots.put_into(pull["body"] or "")
+            if body != (pull["body"] or ""):
+                path = f"repos/{self.repo}/pulls/{pull['number']}"
+                self.on_github("worker", "api", "-X", "PATCH", path, "-f", f"body={body}")
+                pull["body"] = body
+        except Exception as error:
+            github.report(f"The screenshots did not get to GitHub: {github.explain(error)}")
 
     def check(self, pull: dict) -> list[str]:
         """Check, test and review the newest commit.
@@ -511,18 +526,14 @@ class Task:
         return f"{link} waits for the owner because:\n\n{why}"
 
     def question(self) -> str:
-        """Ask for the one thing that only the owner knows. Nothing waits for the answer.
+        """Ask for the one thing that only the owner knows. No answer is fine, too.
 
         docs/scorecard.md says what it is for.
         """
-        still = []
-        with contextlib.suppress(Exception):  # the comment matters more than this reminder
-            still = scorecard.unanswered(self.repo, self.bots["worker"].name)
-        numbers = ", ".join(f"#{number}" for number in still)
         return (
             f"{scorecard.QUESTION} After you merge it, react to this comment: 👍 for yes, "
-            "👎 if looking was worth it or if it causes trouble later. To say why, "
-            "write a comment." + (f" Your answer is still missing on {numbers}." if still else "")
+            "👎 if looking was worth it or if it causes trouble later. Not sure? Then leave it "
+            "out. To say what should be better next time, write a comment."
         )
 
     def session(self, link: str) -> str:

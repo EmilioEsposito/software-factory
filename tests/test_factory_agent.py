@@ -72,6 +72,7 @@ class Cloud:
         self.turns = {"worker": [], "reviewer": []}
         self.sessions: dict[str, dict] = {}
         self.cents = {"worker": 99.2, "reviewer": 100}
+        self.files: list[tuple[str, bytes]] = []  # what the worker saved to show
         self.says = ["I start.", "The {kind}\nsays why."]
 
     def answer(self, method: str, path: str, body: dict, token: str) -> dict | None:
@@ -95,6 +96,8 @@ class Cloud:
             number = len(self.saved[kind]) + 1
             self.saved[kind].append({**body, "id": rest[0] if rest else f"{kind}_{number}"})
             return self.saved[kind][-1]
+        if kind == "files":
+            return self.file(rest, parse_qs(query))
         if kind == "vaults":
             return {"id": "credential_1" if rest[1:] else f"vault_{len(self.sent('/v1/vaults'))}"}
         return self.session(method, rest, body, parse_qs(query))
@@ -115,6 +118,18 @@ class Cloud:
         token = f"token-{name}-{len(self.tokens)}"
         self.tokens[token] = body
         return {"token": token}
+
+    def file(self, rest: list[str], query: dict) -> dict | bytes:
+        if rest:
+            return self.files[int(rest[0])][1]
+        assert query["scope_id"] == ["session_1"]
+        known = {"type": "file", "mime_type": "image/png", "downloadable": True}
+        listed = [
+            {**known, "id": str(n), "filename": name, "size_bytes": len(content)}
+            | {"created_at": f"2026-01-01T00:00:0{n}Z"}
+            for n, (name, content) in enumerate(self.files)
+        ]
+        return {"data": listed, "next_page": None}
 
     def session(self, method: str, rest: list[str], body: dict, query: dict) -> dict:
         if not rest:
@@ -182,7 +197,7 @@ def cloud(monkeypatch):
                 status = 401 if answer is None else 200
             except Exception as error:  # Anything but a 400 would be tried again.
                 answer, status = {"error": {"message": repr(error)}}, 400
-            content = json.dumps(answer or {}).encode()
+            content = answer if isinstance(answer, bytes) else json.dumps(answer or {}).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(content)))
@@ -366,6 +381,9 @@ class GitHub:
             case ("api", "-X", "PATCH", path, "-f", title, "-f", body):
                 (pull,) = [p for p in self.pulls if path.endswith(f"/pulls/{p['number']}")]
                 pull["title"], pull["body"] = title.partition("=")[2], body.partition("=")[2]
+                return ""
+            case ("api", "-X", "PATCH", "repos/owner/repo/pulls/9", "-f", body):
+                self.pulls[-1]["body"] = body.removeprefix("body=")
                 return ""
             case ("api", "-X", "PUT", "repos/owner/repo/pulls/9/merge", *fields):
                 return self.merge(dict(field.split("=", 1) for field in fields[1::2]))
@@ -788,19 +806,10 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
     assert "review of #9 asks for`. It gets $5 of its own." in text
 
 
-@pytest.mark.parametrize("known", [True, False])
-def test_the_owner_is_asked_if_looking_was_worth_it(cloud, hub, agree, monkeypatch, known):
-    """Only about what the reviewer approved. A reminder that fails must not lose the comment."""
-
-    def unanswered(repo, worker):
-        assert (repo, worker) == ("owner/repo", WORKER)
-        return [7, 8] if known else 1 / 0
-
-    monkeypatch.setattr(scorecard, "unanswered", unanswered)
+def test_the_owner_is_asked_if_looking_was_worth_it(cloud, hub, agree, monkeypatch):
     monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
     assert factory_agent.main() == 0
-    text = asked_owner(hub)
-    assert scorecard.QUESTION in text and ("missing on #7, #8." in text) == known
+    assert f"{scorecard.QUESTION} After you merge it" in asked_owner(hub)
 
 
 def test_the_owner_is_not_asked_about_what_nobody_approved(cloud, hub):
@@ -1242,7 +1251,7 @@ def test_the_agents_and_their_environment_follow_the_files(cloud, hub, agree):
     saved = {item["name"]: item for item in cloud.saved["agents"]}
     assert len(saved) == 3 and saved["software-factory"]["id"] == "ours"
     for name, kind in (("", "worker"), ("-reviewer", "reviewer")):
-        text = agents.instructions(kind, "owner/repo")
+        text = claude.definition(kind, "owner/repo", "a-model")["system"]
         assert saved[f"software-factory{name}"]["system"] == text
     assert cloud.saved["environments"][1]["config"] == claude.environment("reviewer")["config"]
 

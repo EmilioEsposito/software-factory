@@ -137,7 +137,9 @@ def test_the_report_compares_ratings_with_what_happened():
 
 def test_the_owner_answers_before_seeing_the_rating():
     ratings = {"9@bbb": {"new": RATING}}
-    text = risk.report(facts({"asked": True}, ratings=ratings))
+    text = risk.report(facts({"asked": True, "watched": False}, ratings=ratings))
     assert "1 more are hidden" in text and "A door" not in text
     text = risk.report(facts({"asked": True, "answer": "yes"}, ratings=ratings))
+    assert "hidden" not in text and "A door" in text
+    text = risk.report(facts({"asked": True}, ratings=ratings))  # no answer, but the end is known
     assert "hidden" not in text and "A door" in text

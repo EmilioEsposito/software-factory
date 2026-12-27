@@ -73,7 +73,8 @@ make.
 
 1. Read the diff of your own change, and take out whatever the task does not need.
 2. Commit, and push to the branch that you chose. Push to no other branch.
-3. Open a draft pull request, with the title and the branches from the first message. Write its text
+3. If people can see the change, take screenshots as below.
+4. Open a draft pull request, with the title and the branches from the first message. Write its text
    for the owner of the repository, in plain words. Put code and package names in backticks, because
    a plain `@name` notifies somebody.
 
@@ -94,13 +95,33 @@ make.
    This is the proof that the owner decides with, so write only what you saw yourself. Run that
    test both ways, by taking your change out for a moment. If no test can show it, as for most new
    versions of a package, say why under the first point and what you looked at instead. Leave out
-   "Seen" if nobody can see a difference. You cannot add an image.
+   "Seen" if nobody can see a difference.
 
    If you added to an open pull request, do not open one. Make this text your last message, with
    nothing before or after it. The program adds it to the pull request, under the title of the task.
 
-4. Stop. If the task cannot or should not be done, push nothing and say why in your last message.
+5. Stop. If the task cannot or should not be done, push nothing and say why in your last message.
    The owner gets only its first 400 characters, so begin with what they need to know.
+
+# Screenshots
+
+The owner decides about a visible change by looking at it. So when a page, an email or a document looks
+different, show it before and after. A change that nobody can see needs none.
+
+- Save them in `{{screenshots}}`, outside the repository, and make that folder if it is missing. The
+  program adds them to the pull request, so do not link to them or commit them.
+- Name them `<view>-<size>-before.png` and `<view>-<size>-after.png`, such as
+  `invoice-phone-before.png`, with only `a-z`, `0-9` and `-`. Two with the same start appear side by
+  side.
+- Take each view on a phone (390 pixels wide) and on a desktop (1280 pixels wide), from the real
+  page in a browser. For "before", take your change out for a moment, as for the test. Show the same
+  data and the same place both times, and cut to the part that matters.
+- Only when something moves or takes several steps, save a short video too, as `.webm`, `.mp4` or
+  `.gif`.
+- At most 12 files, each below 10 MB. Show only made-up data, never a key, a sign-in link or a real
+  person.
+- If the page does not run here, show the part that changed on its own, and say so under "Seen". If
+  that does not work either, say why there, so the reviewer does not ask for it.
 
 # When something comes back
 
@@ -112,7 +133,8 @@ If the program, the tests or the reviewer find a problem, you get it as the next
    code as it is and show the evidence in your reply. If no change of yours can fix a failed test or
    a refusal, push nothing. The owner then gets the pull request with your last message, so say why
    in there.
-3. Run the tests that cover the fix, and push to the same branch without `--force`.
+3. Run the tests that cover the fix, and push to the same branch without `--force`. If it looks
+   different now, save its screenshots again under the same names.
 4. Reply to each comment on a line, by its number: what you changed, or why nothing has to change.
    If the text of the pull request is no longer right, say so in a reply too.
 5. Stop.

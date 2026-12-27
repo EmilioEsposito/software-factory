@@ -47,8 +47,10 @@ over an approved change asks **"Could this have merged without you?"** After the
 - 👎: it was worth it, or the change caused trouble later. This counts more than a 👍, so you can add
   it at any time.
 
-Nothing waits for the answer, because a security fix must not. Instead, the next comment names up to
-three merged changes that still have none. Only the owner's own reaction counts.
+- No reaction: the owner is not sure, or it is not worth the time to find out. That counts neither
+  way, and nobody asks again. A guess would be worse than none.
+
+Nothing waits for the answer, because a security fix must not. Only the owner's own reaction counts.
 
 To say why, the owner writes an ordinary comment, anywhere on the pull request. The report lists
 what the owner wrote there, before or after the merge. It leaves out comments that Claude Code

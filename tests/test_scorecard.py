@@ -60,17 +60,6 @@ def test_a_strangers_copy_of_the_question_does_not_count(answers):
     assert scorecard.answer("o/r", [{**ASKED, "user": {"login": "a-stranger"}}]) is None
 
 
-def test_the_reminder_names_merged_changes_without_an_answer(answers):
-    pulls = [(1, WORKER, "x"), (2, WORKER, None), (3, OWNER, "x"), (4, WORKER, "x")]
-    answers["pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"] = [
-        {"number": number, "user": user, "merged_at": at} for number, user, at in pulls
-    ]
-    answers["issues/1/comments"] = [ASKED]
-    answers["issues/4/comments"] = [{**ASKED, "body": "From before the question."}]
-    answers["issues/comments/5/reactions"] = []
-    assert scorecard.unanswered("o/r", WORKER["login"]) == [1]
-
-
 # --- One run -----------------------------------------------------------------
 
 
