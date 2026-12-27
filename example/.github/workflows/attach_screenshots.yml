@@ -1,0 +1,20 @@
+name: Attach screenshots
+
+# Only for a private repository. Shows the screenshots of a finished task in GitHub's phone app, too:
+# https://github.com/EmilioEsposito/software-factory/blob/main/docs/factory_agent.md#screenshots
+on:
+  workflow_run:
+    workflows: [Factory agent]
+    types: [completed]
+
+permissions: {}
+
+# A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
+cache-mode: none
+
+jobs:
+  attach:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: EmilioEsposito/software-factory/.github/workflows/attach_screenshots.yml@main

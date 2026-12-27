@@ -32,6 +32,7 @@ The worker then says why, and the run ends without a pull request.
 | [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
 | [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
 | [screenshots.py](../src/screenshots.py) | Puts the worker's screenshots into the pull request |
+| [attach_screenshots.py](../src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
 | [codex.py](../src/codex.py) | The same on Codex. It also pushes what a worker there wrote |
 | [claude_gha.py](../src/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
 | [packages.py](../src/packages.py) | Unpacks the changed packages for that reviewer, without running them |
@@ -127,10 +128,13 @@ replace the old.
 - They stay for good, so that an old pull request keeps its proof. Nothing in the factory deletes them, and
   no cleanup may delete a reference under `refs/screenshots/`: GitHub can drop the pictures without it.
   They do count toward the size of the repository on GitHub.
-- The pull request shows a second copy, as an attachment of GitHub, because GitHub's phone app cannot load a
-  file from a private repository. A bot may attach files only through the preview of
-  [pull request artifacts](https://github.com/github/gh-pr-artifact). If GitHub refuses, the log says so,
-  and the pull request shows the files in the repository, which a browser can load.
+- GitHub's phone app cannot load them from a private repository. If yours is one, copy
+  [attach_screenshots.yml](../example/.github/workflows/attach_screenshots.yml). Once a task is over,
+  [its program](../src/attach_screenshots.py) shows a second copy as attachments of GitHub, which the app
+  can load, and which plays a video. GitHub gives the bots no permit for that, only the token of a
+  workflow that can write code and pull requests. So this job is apart from the agents and runs nothing
+  that they wrote. It uses a [preview of GitHub](https://github.com/github/gh-pr-artifact). If that
+  changes, the job fails, and the pull request keeps showing the files in the repository.
 - Everybody who can read the repository can see them. A picture, a `.gif` and an attached video show in the
   pull request.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the

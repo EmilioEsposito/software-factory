@@ -33,20 +33,9 @@ class Objects:
 
     def __init__(self):
         self.made, self.refs, self.refuses = [], {}, ""
-        self.attaches, self.attached = False, []
 
     def __call__(self, _, method: str, path: str, *rest: str) -> str:
         what = path.removeprefix("repos/owner/repo/git/")
-        if what.endswith("/attachment-uploads"):
-            if not self.attaches:
-                raise FactoryError("`gh api` failed: Not Found")
-            assert what == "repositories/99/pulls/7/artifacts/attachment-uploads"
-            return json.dumps({"upload_token": "a b", **json.loads(Path(rest[-1]).read_text())})
-        if what.startswith("https://uploads.github.com/"):
-            assert "upload_token=a+b" in what and "repository_id=99" in what
-            self.attached.append(Path(rest[-1]).read_bytes())
-            link = f"https://github.com/user-attachments/assets/a-{len(self.attached)}"
-            return json.dumps({"url": link})
         if self.refuses and what.startswith(self.refuses):
             raise FactoryError("`gh api` failed: [x](https://evil.example)")
         data = json.loads(Path(rest[-1]).read_text())
@@ -65,14 +54,13 @@ class Objects:
 @pytest.fixture
 def objects(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
-    monkeypatch.setenv("GITHUB_REPOSITORY_ID", "99")
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     return Objects()
 
 
 def shown(objects: Objects, *files: File) -> str:
     found = Screenshots("42-1")
-    found.add([*files], 7, objects)
+    found.add([*files], objects)
     return found.put_into("It moves.")
 
 
@@ -104,15 +92,6 @@ def test_only_real_pictures_leave_the_container(objects, bad, says):
     assert "evil" not in text
 
 
-def test_attachments_show_in_the_phone_app_and_the_repository_keeps_a_copy(objects):
-    objects.attaches, mp4 = True, b"\0\0\0\x18ftypmp42"
-    text = shown(objects, file("a-after.png"), file("a-before.png", PNG + b"1"), file("b.mp4", mp4))
-    link = "https://github.com/user-attachments/assets/a-"
-    assert f"| ![A before]({link}2) | ![A after]({link}1) |" in text
-    assert f"**B**\n\n{link}3\n" in text and "blob/" not in text
-    assert objects.attached == objects.blobs() and "refs/screenshots/42-1" in objects.refs
-
-
 def test_there_is_a_limit_for_one_task(objects):
     text = shown(objects, *(file(f"page-{n}.png", PNG + bytes([n])) for n in range(20)))
     assert len(objects.blobs()) == screenshots.MAX_FILES and "more than 12 files" in text
@@ -120,9 +99,9 @@ def test_there_is_a_limit_for_one_task(objects):
 
 def test_after_a_fix_only_what_is_new_is_uploaded(objects):
     found = Screenshots("42-1")
-    found.add([file("a-before.png"), file("a-after.png", PNG + b"old")], 7, objects)
+    found.add([file("a-before.png"), file("a-after.png", PNG + b"old")], objects)
     first = found.put_into("It moves.")
-    found.add([file("a-before.png"), file("a-after.png", PNG + b"new")], 7, objects)
+    found.add([file("a-before.png"), file("a-after.png", PNG + b"new")], objects)
     second = found.put_into(first)
     assert objects.blobs() == [PNG + b"old", PNG, PNG + b"new"]
     old, new = (data for what, data in objects.made if what == "commits")
@@ -136,7 +115,7 @@ def test_after_a_fix_only_what_is_new_is_uploaded(objects):
 def test_a_later_task_replaces_only_what_failed(objects):
     def after(body: str, task: str, *files: File) -> str:
         found = Screenshots(task)
-        found.add([*files], 7, objects)
+        found.add([*files], objects)
         return found.put_into(body)
 
     seen = after("It moves.", "1-1", file("page-after.png"))
