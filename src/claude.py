@@ -17,23 +17,24 @@ import time
 from pathlib import Path
 
 import github
-from agents import DOCS, DONE, Bot, hosts_for, identity, instructions
+from agents import (
+    DOCS,
+    DONE,
+    MCP_KEYS,
+    MCPS,
+    Bot,
+    hosts_for,
+    identity,
+    instructions,
+    lookups,
+    mcp_credential,
+)
 from screenshots import File
 from settings import SETTINGS
 
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
 OUTPUTS = "/mnt/session/outputs"  # Anthropic hands over the files in this folder
 GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
-
-
-# What `worker_mcps` in the settings can add for the worker: each server, and the tools that it may use.
-# They only read. Anthropic calls them, so the container cannot reach their hosts.
-MCPS = {
-    "context7": ("https://mcp.context7.com/mcp", "resolve-library-id", "query-docs"),
-}
-MCP_KEYS = {
-    "context7": "CONTEXT7_API_KEY"
-}  # Anthropic adds these, and the container has no stand-in
 
 
 def allow(policy: str, *names: str) -> list[dict]:
@@ -217,13 +218,9 @@ class Agent:
         self.credential = client.beta.vaults.credentials.create(
             vault_id=self.vault, auth={**access, "token": for_tools}
         ).id
-        urls = {MCP_KEYS[mcp]: MCPS[mcp][0] for mcp in SETTINGS.agents.worker_mcps}
         for name, key in keys.items():
-            if name in urls:
-                auth = {"type": "static_bearer", "mcp_server_url": urls[name], "token": key}
-                client.beta.vaults.credentials.create(vault_id=self.vault, auth=auth)
-                continue
-            client.beta.vaults.credentials.create(vault_id=self.vault, auth=hidden(name, key))
+            auth = mcp_credential(name, key) or hidden(name, key)
+            client.beta.vaults.credentials.create(vault_id=self.vault, auth=auth)
         repository = {
             "type": "github_repository",
             "url": f"https://github.com/{bot.repo}",
@@ -275,10 +272,7 @@ class Agent:
         return stopped
 
     def lookups(self) -> str:
-        """How often the worker has used `worker_mcps` in this session, for judging their worth.
-
-        Only counts, because the log can be public. Those of its copies are not in here.
-        """
+        """What the log says about `worker_mcps`. The calls of its copies are not in here."""
         kinds = ["agent.mcp_tool_use", "agent.mcp_tool_result"]
         events = list(self.client.beta.sessions.events.list(self.id, types=kinds))
         asked = {
@@ -291,12 +285,7 @@ class Agent:
             for event in events
             if event.type == kinds[1] and event.is_error and event.mcp_tool_use_id in asked
         ]
-        used = [*asked.values()]
-        counts = [
-            f"{name} {used.count(name)} times, {failed.count(name)} of them without an answer"
-            for name in SETTINGS.agents.worker_mcps
-        ]
-        return f"So far the worker used {'; '.join(counts)}."
+        return lookups([*asked.values()], failed)
 
     def wait(self) -> str:
         events = self.client.beta.sessions.events

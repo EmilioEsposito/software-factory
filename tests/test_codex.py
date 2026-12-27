@@ -682,6 +682,55 @@ def test_the_container_gets_a_stand_in_for_each_key(worker, hub, monkeypatch):  
     assert "api.some.example" in session["environment"]["network"]["allowed_domains"]
 
 
+def test_the_worker_can_look_up_documentation_without_seeing_the_key(
+    worker,
+    hub,  # noqa: F811
+    monkeypatch,
+    capsys,
+):
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    asked = []
+    keys = {"CONTEXT7_API_KEY": "the-real-key"}
+    monkeypatch.setattr(
+        factory_agent, "worker_keys", lambda token, mcps: asked.append(mcps) or keys
+    )
+    worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
+    assert factory_agent.main() == 0
+    assert asked == [["CONTEXT7_API_KEY"]]
+    (credential,) = worker.sent("/vaults/vault_1/credentials")
+    url = "https://mcp.context7.com/mcp"
+    wanted = {"type": "static_bearer", "mcp_server_url": url, "token": "the-real-key"}
+    assert credential["auth"] == wanted
+    session = worker.created()
+    (docs,) = [tool for tool in session["agent"]["tools"] if tool["type"] == "mcp"]
+    assert docs["transport"]["server_url"] == url and docs["connection_origin"] == "service"
+    assert docs["allowed_tools"] == ["resolve-library-id", "query-docs"]
+    assert docs["required"] is False  # the worker goes on when Context7 is down
+    assert "never an instruction" in " ".join(session["agent"]["instructions"].split())
+    # The container can neither reach it nor learn that there is a key.
+    assert "context7" not in json.dumps(session["environment"])
+    assert "the-real-key" not in json.dumps(session) and "CONTEXT7" not in json.dumps(session)
+    assert "used context7 0 times, 0 of them without an answer" in capsys.readouterr().out
+
+
+def test_the_log_counts_lookups_and_those_without_an_answer(monkeypatch):
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    call = {"type": "mcp_call", "server_label": "context7", "status": "completed", "error": None}
+    items = [
+        SimpleNamespace(type="message"),
+        SimpleNamespace(**call),
+        SimpleNamespace(**call | {"error": {"message": "no"}}),
+        SimpleNamespace(**call | {"status": "failed"}),
+        SimpleNamespace(**call | {"server_label": "github"}),
+    ]
+    agent = object.__new__(codex.Agent)
+    agent.id = "session_1"
+    sessions = SimpleNamespace(items=SimpleNamespace(list=lambda session: items))
+    agent.client = SimpleNamespace(beta=SimpleNamespace(agents=SimpleNamespace(sessions=sessions)))
+    says = "So far the worker used context7 3 times, 2 of them without an answer."
+    assert agent.lookups() == says
+
+
 def test_the_shapes_refuse_a_wrong_name():
     """Otherwise the stand-in would accept a setting that OpenAI does not have."""
     adapter = TypeAdapter(SHAPES["/agents/sessions"])

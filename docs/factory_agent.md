@@ -157,8 +157,7 @@ honest worker on track. What holds back a tricked one is the network of the cont
 
 The agents have no web search. With `worker_mcps = ["context7"]` in [the settings](setup.md#settings),
 the worker can ask [Context7](https://context7.com) for the current documentation of a library. This is a
-trial, so it is off unless a repository turns it on, and only a worker on `claude` can have it. A run that
-picks another platform goes on without it.
+trial, so it is off unless a repository turns it on. It works on `claude` and on `codex`.
 
 - **What it can do:** two tools that only read, `resolve-library-id` and `query-docs`. Whatever else the
   server offers stays off.
@@ -172,8 +171,8 @@ picks another platform goes on without it.
 - **Key:** `CONTEXT7_API_KEY`, because Context7 refused our first run without one. A
   [free account](https://context7.com/docs/plans-pricing) has 1,000 calls a month. When they are used up,
   the lookup fails and the worker goes on without it. The key is
-  [in 1Password with those for the tests](setup.md#keys-for-the-workers-tests), and Anthropic adds it to the
-  calls. The container gets nothing of it, not even a stand-in.
+  [in 1Password with those for the tests](setup.md#keys-for-the-workers-tests), and Anthropic or OpenAI adds it to
+  the calls. The container gets nothing of it, not even a stand-in.
 
 **Whether it helps** shows in two places, without more code. The log of a run says how often the worker
 used it and how often it got no answer, and the worker names the library in the pull request if that changed

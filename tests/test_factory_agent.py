@@ -1343,6 +1343,7 @@ def test_the_key_for_documentation_never_gets_near_the_worker(
 def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch, hub, cloud):
     for name in factory_agent.PLATFORMS["codex"].NEEDS:
         monkeypatch.setenv(name, "set")
+    monkeypatch.setattr(factory_agent.PLATFORMS["codex"], "MCPS", {})
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
     monkeypatch.setenv("MODEL", "codex/gpt-6-luna")
     asked = []

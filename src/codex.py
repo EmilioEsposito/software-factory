@@ -24,7 +24,18 @@ from pathlib import Path
 
 import github
 import screenshots
-from agents import DONE, Bot, hosts_for, identity, instructions
+from agents import (
+    DOCS,
+    DONE,
+    MCP_KEYS,
+    MCPS,
+    Bot,
+    hosts_for,
+    identity,
+    instructions,
+    lookups,
+    mcp_credential,
+)
 from screenshots import File
 from settings import FOLDER, SETTINGS, FactoryError
 
@@ -59,6 +70,18 @@ git bundle create --quiet {OUTPUT}.new --branches='factory-agent/*' --not main &
 }
 
 
+def server(name: str, url: str, *tools: str, required: bool) -> dict:
+    """An MCP server with the only tools of it that the agent may use."""
+    return {
+        "type": "mcp",
+        "server_label": name,
+        "transport": {"type": "http", "server_url": url},
+        "connection_origin": "service",  # from OpenAI, not from the container
+        "allowed_tools": [*tools],
+        "required": required,
+    }
+
+
 def function(name: str, description: str, **fields: str) -> dict:
     """A tool that this program runs, with a type for each field."""
     return {
@@ -88,14 +111,13 @@ WORKER_TOOLS = [
     {"type": "web_search", "mode": "disabled"},
 ]
 REVIEWER_TOOLS = [
-    {
-        "type": "mcp",
-        "server_label": "github",
-        "transport": {"type": "http", "server_url": GITHUB_TOOLS},
-        "connection_origin": "service",  # from OpenAI, not from the container
-        "allowed_tools": ["pull_request_review_write", "add_comment_to_pending_review"],
-        "required": True,  # without these it could not submit its review
-    },
+    server(
+        "github",
+        GITHUB_TOOLS,
+        "pull_request_review_write",
+        "add_comment_to_pending_review",
+        required=True,  # without these it could not submit its review
+    ),
     {"type": "web_search", "mode": "disabled"},
 ]
 
@@ -195,7 +217,7 @@ class Agent:
     MODELS = tuple(PRICES)
     NEEDS = ("OPENAI_IDENTITY_PROVIDER_ID", "OPENAI_SERVICE_ACCOUNT_ID")
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
-    MCPS = {}
+    MCPS = MCP_KEYS
 
     def __init__(
         self,
@@ -235,11 +257,17 @@ class Agent:
         ).id
         self.vault = agents.vaults.create(name=title[:60]).id
         prompt = instructions(kind, bot.repo, str(Path(OUTPUT).parent))
+        tools = REVIEWER_TOOLS
         if kind == "worker":
             prompt += (
                 "\n" + Path(__file__).with_name("prompts").joinpath("worker-codex.md").read_text()
             )
-            secrets = {name: hidden(name, key) for name, key in keys.items()}
+            mcps = SETTINGS.agents.worker_mcps
+            prompt += DOCS if "context7" in mcps else ""
+            tools = [*WORKER_TOOLS, *(server(mcp, *MCPS[mcp], required=False) for mcp in mcps)]
+            secrets = {
+                name: mcp_credential(name, key) or hidden(name, key) for name, key in keys.items()
+            }
         else:
             # With every permission of its App, because GitHub counts an approval only from a bot that
             # is allowed to write.
@@ -252,7 +280,7 @@ class Agent:
                 "model": self.model,
                 "reasoning": {"effort": "medium"},
                 "instructions": prompt,
-                "tools": WORKER_TOOLS if kind == "worker" else REVIEWER_TOOLS,
+                "tools": tools,
                 # Copies of the worker count towards the cost of its session.
                 "multi_agent": {"enabled": kind == "worker"},
             },
@@ -293,7 +321,20 @@ class Agent:
             except FactoryError as error:
                 stopped = f"its work did not get to GitHub: {error}"
         github.report(f"The {self.kind} stopped: {stopped}. Cost: ${self.cents() / 100:.2f}")
+        if self.kind == "worker" and SETTINGS.agents.worker_mcps:
+            github.report(self.lookups())
         return stopped
+
+    def lookups(self) -> str:
+        """What the log says about `worker_mcps`."""
+        items = self.client.beta.agents.sessions.items.list(self.id)
+        calls = [
+            item
+            for item in items
+            if item.type == "mcp_call" and item.server_label in SETTINGS.agents.worker_mcps
+        ]
+        failed = [call.server_label for call in calls if call.error or call.status != "completed"]
+        return lookups([call.server_label for call in calls], failed)
 
     def wait(self) -> str:
         agents = self.client.beta.agents
