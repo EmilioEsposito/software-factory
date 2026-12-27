@@ -46,7 +46,7 @@ code cannot show, for people and for coding agents.
 ## Code
 
 - The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
-- Only the job for the agents installs packages. `dependency_factory.py`, `issue_task.py`,
+- Only the job for the agents installs packages. `attach_screenshots.py`, `dependency_factory.py`, `issue_task.py`,
   `logfire_investigate.py`, `triage.py` and `report_failure.py` have to work with the standard library alone.
 - `report_failure.py` also has to work when the settings are wrong, because it tells the owner so.
 - `src/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of

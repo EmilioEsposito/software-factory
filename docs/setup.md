@@ -18,9 +18,10 @@ Nothing merges, runs an agent or costs money until the last step.
 
 ## 2. Copy the files
 
-Copy [example/.github](../example/.github) and change each file:
+Copy [example/.github](../example/.github) and change each file. A public repository does not need
+`attach_screenshots.yml`:
 
-- **The four workflows**: put the version of uv that your repository uses after `uv_version`.
+- **The workflows**: put the version of uv that your repository uses after `uv_version`.
   They run the newest code of this repository. Put a commit after each `@` instead of `main` if you
   would rather choose when to update. Keep the names of the files, because the
   factory looks up its earlier runs by them.

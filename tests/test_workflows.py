@@ -19,7 +19,13 @@ from settings import SETTINGS
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(factory_agent.__file__).parent
-LANES = ("dependency_factory", "factory_agent", "issue_task", "logfire_investigate")
+LANES = (
+    "attach_screenshots",
+    "dependency_factory",
+    "factory_agent",
+    "issue_task",
+    "logfire_investigate",
+)
 
 
 def read(path: Path) -> dict:
@@ -184,6 +190,17 @@ def test_the_errors_have_a_key_of_their_own():
     assert job["permissions"] == needs
 
 
+def test_the_job_that_attaches_screenshots_runs_nothing_else():
+    (job,) = SHARED["attach_screenshots"]["jobs"].values()
+    assert "environment" not in job and "secrets." not in json.dumps(job)
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs == ["python ../factory/src/attach_screenshots.py"]
+    # It starts after the workflow with this name.
+    started = {"workflows": [caller("factory_agent")["name"]], "types": ["completed"]}
+    assert caller("attach_screenshots")["on"] == {"workflow_run": started}
+
+
 def test_only_the_label_gives_an_issue_to_the_agents():
     (job,) = SHARED["issue_task"]["jobs"].values()
     assert f"github.event.label.name == '{issue_task.LABEL}'" in job["if"]
@@ -232,7 +249,7 @@ def test_the_example_leaves_only_version_files_to_the_bots():
 
 
 def test_what_a_person_can_type_is_the_same_in_both_files():
-    for lane in set(LANES) - {"issue_task"}:  # it starts with a label
+    for lane in set(LANES) - {"attach_screenshots", "issue_task"}:  # an event starts them
         typed = caller(lane)["on"]["workflow_dispatch"]["inputs"]
         needs = SHARED[lane]["on"]["workflow_call"]["inputs"]
         assert typed == {name: needs[name] for name in typed}

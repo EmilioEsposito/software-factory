@@ -15,7 +15,7 @@ the change and a second one reviews it. Two GitHub bots open, approve and merge 
 
 ## How a repository uses it
 
-The code is here. A repository has its settings, and four short workflows that call the ones here:
+The code is here. A repository has its settings, and short workflows that call the ones here:
 
 ```text
 your repository
@@ -27,6 +27,7 @@ your repository
     │   ├── reviewer.md               what those tests cover
     │   └── prepare.sh                what a job needs before it installs packages
     └── workflows
+        ├── attach_screenshots.yml    only for a private repository
         ├── dependency_factory.yml    when it runs, and with which version of the factory
         ├── factory_agent.yml
         ├── issue_task.yml
@@ -66,6 +67,7 @@ in its workflows.
 | [agents.py](src/agents.py), [claude.py](src/claude.py), [codex.py](src/codex.py), [claude_gha.py](src/claude_gha.py) | What an agent is on any platform, on Claude Managed Agents, on Codex, and with Claude Code in the job itself |
 | [packages.py](src/packages.py) | Unpacks packages for a reviewer that has no commands |
 | [screenshots.py](src/screenshots.py) | Puts [what the worker saw before and after](docs/factory_agent.md#screenshots) into the pull request |
+| [attach_screenshots.py](src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
 | [scorecard.py](src/scorecard.py) | Shows [how well the factory does](docs/scorecard.md), from what GitHub already has |
 | [lessons.py](src/lessons.py) | Lists what the owner said that is [not a lesson yet](docs/lessons.md) |
 | [risk.py](src/risk.py) | Compares an AI's [risk ratings](docs/risk.md) with what happened, to learn which changes could merge alone |
