@@ -4,7 +4,7 @@ name: factory-screenshots
 # https://github.com/EmilioEsposito/software-factory/blob/main/docs/factory_agent.md#screenshots
 on:
   workflow_run:
-    workflows: [factory-adhoc-agent]
+    workflows: [factory-agent]
     types: [completed]
 
 permissions: {}
