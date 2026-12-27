@@ -1891,6 +1891,17 @@ def test_a_session_that_stops_early_is_reported(cloud, hub, errors, stop):
     assert len(errors[0][0].saved) == (stop == "budget_reached")
 
 
+@pytest.mark.parametrize(("cents", "given"), [(0, 0), (40, 1)])
+def test_a_session_that_never_worked_does_not_count(cloud, hub, errors, monkeypatch, cents, given):
+    """A spending limit can refuse many sessions in a row, and the errors still need a look."""
+    monkeypatch.setattr(claude.Agent, "cents", lambda self: cents)
+    cloud.turns["worker"], cloud.says = [lambda text: "retries_exhausted"], [""]
+    assert factory_agent.main() == 1
+    assert why_it_failed().startswith("no pull request (retries_exhausted")
+    assert {entry["given"] for entry in errors[0][0].entries.values()} == {given}
+    assert len(errors[0][0].saved) == (cents == 0)
+
+
 def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, errors):
     hub.push({"app.py": "import webby  # old\n"}, OLD_BRANCH)
     hub.open(OLD_BRANCH, OLD_PULL, "Fix `z`", "Old text.")

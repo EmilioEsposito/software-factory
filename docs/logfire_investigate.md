@@ -82,7 +82,8 @@ The agent chooses the order and the reasons. It does not choose these:
 - A session costs at most what any [task](factory_agent.md) may.
 - A run starts nothing while an agent is at work, or while five pull requests of the agent are open. In
   the second case, the errors that wait are listed in "Software factory needs help".
-- An error that three sessions leave unfinished goes to the owner.
+- An error that three sessions leave unfinished goes to the owner. A session that cost nothing, for
+  example because a spending limit is used up, does not count.
 - A session gets at most 20 errors. The rest wait for the next run.
 - Only production counts. An error without a route, a job, a tool or a line of code is left out, because
   there is nothing to look at. The summary of the run says how many there were.

@@ -133,6 +133,7 @@ class Task:
             nothing = NOTHING in self.text and said.lstrip("*`").startswith(NOTHING)
             if nothing and stopped == DONE:
                 return said
+            self.give_back(worker)
             raise FactoryError(f"no pull request ({stopped}): {said}")
         link = pull["html_url"]
         github.report(f"Its pull request: {link}")
@@ -184,6 +185,19 @@ class Task:
             if verdict == "owner"
         ]:
             github.ask_for_help(self.repo, os.environ["GITHUB_RUN_ID"], *ask)
+
+    def give_back(self, worker) -> None:
+        """Do not count a session that never worked, for example because a spending limit is used up.
+
+        The owner gets an error that three sessions leave undone, but nobody has looked at it here.
+        """
+        if not self.errors or self.decided:
+            return
+        with contextlib.suppress(Exception):  # why it failed matters more
+            if worker.cents() == 0:
+                for error in self.errors.values():
+                    self.record.entries[error["name"]]["given"] -= 1
+                self.record.save()
 
     def subject(self) -> str:
         """What this task did, for the title of an older pull request that got its change."""
