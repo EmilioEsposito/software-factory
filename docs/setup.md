@@ -238,6 +238,8 @@ The worker, the reviewer or both can run on Codex instead, in OpenAI's
 [Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview), which is in beta.
 OpenAI then gets a copy of the repository for each session, with the history of `main` going back
 about 500 commits. OpenAI takes at most 50 MiB. This also needs no API key.
+[What an agent can do on one platform and not on the other](../src/agents/README.md#what-differs-between-the-platforms)
+is worth a look before you switch.
 
 1. On the OpenAI platform, create a project for this repository. Under its limits, set a monthly one
    and turn on "Enforce a hard limit". Without that, OpenAI only sends a message.

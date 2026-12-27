@@ -52,11 +52,15 @@ def definition(kind: str, repo: str, model: str) -> dict:
     agent, mcps = AGENTS[kind], SETTINGS.agents.worker_mcps if kind == "worker" else []
     servers = {GITHUB["name"]: (GITHUB["url"], *agent.GITHUB_TOOLS)}
     servers |= {mcp: MCPS[mcp] for mcp in mcps}
+    prompt = instructions(kind, repo, OUTPUTS)
+    if kind == "worker":
+        prompt += addition(kind, "claude")
+        if "context7" in mcps:
+            prompt += addition(kind, "context7")
     return {
         "name": agent.NAME,
         "model": {"id": model, "effort": agent.EFFORT},
-        "system": instructions(kind, repo, OUTPUTS)
-        + (addition(kind, "context7") if "context7" in mcps else ""),
+        "system": prompt,
         "mcp_servers": [{"type": "url", "name": n, "url": url} for n, (url, *_) in servers.items()],
         "tools": [
             toolset("agent_toolset_20260401", agent.TOOLS),

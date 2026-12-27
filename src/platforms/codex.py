@@ -104,6 +104,23 @@ def tools_for(kind: str) -> list[dict]:
     return [*functions, web, *(server(mcp, *MCPS[mcp], required=False) for mcp in mcps)]
 
 
+def definition(kind: str, repo: str, model: str) -> dict:
+    """An agent as OpenAI gets it with each session."""
+    agent = AGENTS[kind]
+    prompt = instructions(kind, repo, str(Path(OUTPUT).parent))
+    if kind == "worker":
+        prompt += addition(kind, "codex")
+        if "context7" in SETTINGS.agents.worker_mcps:
+            prompt += addition(kind, "context7")
+    return {
+        "model": model,
+        "reasoning": {"effort": agent.EFFORT},
+        "instructions": prompt,
+        "tools": tools_for(kind),
+        "multi_agent": {"enabled": agent.SUBAGENTS},
+    }
+
+
 def sign_in():
     """Prove to OpenAI which GitHub workflow this is, so no API key is stored anywhere."""
     from openai import OpenAI
@@ -233,11 +250,7 @@ class Agent:
             expires_after={"anchor": "created_at", "seconds": 24 * 60 * 60},
         ).id
         self.vault = agents.vaults.create(name=title[:60]).id
-        prompt = instructions(kind, bot.repo, str(Path(OUTPUT).parent))
         if kind == "worker":
-            prompt += addition(kind, "codex")
-            if "context7" in SETTINGS.agents.worker_mcps:
-                prompt += addition(kind, "context7")
             secrets = {
                 name: mcp_credential(name, key) or hidden(name, key) for name, key in keys.items()
             }
@@ -249,13 +262,7 @@ class Agent:
         for name, auth in secrets.items():
             agents.vaults.credentials.create(self.vault, name=name, auth=auth)
         session = agents.sessions.create(
-            agent={
-                "model": self.model,
-                "reasoning": {"effort": AGENTS[kind].EFFORT},
-                "instructions": prompt,
-                "tools": tools_for(kind),
-                "multi_agent": {"enabled": AGENTS[kind].SUBAGENTS},
-            },
+            agent=definition(kind, bot.repo, self.model),
             environment=environment(kind, bot.repo, commit, self.file),
             input=text,
             review="auto_review",  # OpenAI checks what needs an approval, and can refuse it
