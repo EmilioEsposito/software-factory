@@ -20,6 +20,7 @@ that tests and AI reviewers check, because a person who approves everything only
 - [The agent triages the errors from production](logfire_investigate.md#what-it-decides): it sees all of
   them, decides what to fix first, and can fix several small ones together.
 - [Screenshots](factory_agent.md#screenshots) show a visible change before and after.
+- [What the owner says](lessons.md) becomes a test, a check or a rule, once a week.
 - [A scorecard](scorecard.md) shows how well the factory does.
 - [Risk ratings](risk.md) collect what the factory needs to know before code can merge alone. They only
   observe.
@@ -36,7 +37,7 @@ that tests and AI reviewers check, because a person who approves everything only
 
 | What | Wait until |
 | --- | --- |
-| A mistake that reviewers catch twice becomes a rule or a test | There are more reviews to learn from |
+| [The weekly lessons](lessons.md) also learn from what the reviewer catches twice | The owner's comments work as a source |
 | Some code changes merge without the owner. [The ratings](risk.md) find out which | The ratings keep ranking trouble above the rest, and the owner says yes |
 | The GitHub job reads the worker's keys from 1Password [without a stored token](https://www.1password.dev/brokered-access.md) | It can read vaults, not only Environments. It is a preview for the Business plan |
 

@@ -806,10 +806,10 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
     assert "review of #9 asks for`. It gets $5 of its own." in text
 
 
-def test_the_owner_is_asked_if_looking_was_worth_it(cloud, hub, agree, monkeypatch):
+def test_the_owner_is_asked_how_it_was(cloud, hub, agree, monkeypatch):
     monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
     assert factory_agent.main() == 0
-    assert f"{scorecard.QUESTION} After you merge it" in asked_owner(hub)
+    assert f"{scorecard.QUESTION} React to this" in asked_owner(hub)
 
 
 def test_the_owner_is_not_asked_about_what_nobody_approved(cloud, hub):

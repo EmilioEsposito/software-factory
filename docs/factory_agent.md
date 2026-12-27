@@ -165,9 +165,10 @@ Claude plan and acts on GitHub as the owner, so the rules for the bots do not ho
 message tells it to change nothing until asked. Pick an environment without keys for it, because the
 change can contain text by strangers.
 
-When the reviewer approved the change, the comment also asks if it could have merged without the
-owner. A 👍 or 👎 on the comment is the answer. Nothing waits for it, and no answer is fine too.
-[The scorecard](scorecard.md) says what it is for.
+When the reviewer approved the change, the comment also asks the owner how it was. A 👍 or 👎
+on the comment is the answer. Nothing waits for it, and no answer is fine too. What the owner writes on
+the pull request [becomes a test, a check or a rule](lessons.md). [The scorecard](scorecard.md#the-question-for-the-owner)
+says what the answers are for.
 
 So an upgrade that needs only new package versions can merge by itself, and one that needs anything
 else waits.

@@ -40,21 +40,22 @@ Work by a coding agent that uses the owner's account looks like the owner's.
 
 ## The question for the owner
 
-One thing is not on GitHub: whether it was any use that a person looked. So the comment that hands
-over an approved change asks **"Could this have merged without you?"** After the merge:
+One thing is not on GitHub: whether the owner found the change good. So the comment that hands over an
+approved change asks **"How was this one?"**
 
-- 👍 on that comment: looking added nothing.
-- 👎: it was worth it, or the change caused trouble later. This counts more than a 👍, so you can add
-  it at any time.
+- 👍: good.
+- 👎: not good, or it caused trouble later. This counts more than a 👍, so you can add it at any time.
+- No reaction: the owner is not sure, or did not look. That counts neither way, and nobody asks again.
+  A guess would be worse than none.
 
-- No reaction: the owner is not sure, or it is not worth the time to find out. That counts neither
-  way, and nobody asks again. A guess would be worse than none.
+The reaction can be on that comment or on the pull request itself. Nothing waits for it, because a
+security fix must not. Only the owner's own reaction counts. Until December 26, 2026, the question was
+"Could this have merged without you?", and its answers count here too.
 
-Nothing waits for the answer, because a security fix must not. Only the owner's own reaction counts.
-
-To say why, the owner writes an ordinary comment, anywhere on the pull request. The report lists
-what the owner wrote there, before or after the merge. It leaves out comments that Claude Code
-signed, because a session can write with the owner's account.
+To say why, the owner writes an ordinary comment, anywhere on the pull request, also
+on a line or with a review. The report lists them, and [a weekly run](lessons.md) turns them into tests,
+checks and rules. It leaves out comments that Claude Code signed, because a session can write with the
+owner's account.
 
 ## What it is for
 
