@@ -34,6 +34,11 @@ Look for what the tests and that program cannot show:
 - **The proof.** Read the test that the worker names under "Fails without the change". Would it
   really fail on the old code, for the reason that the task is about? Ask for one if the change
   fixes behavior that a test can reach and has none. Where no test can, a good reason is enough.
+- **The screenshots.** If people can see the change, its text needs a "Screenshots" section with the
+  views before and after, on a phone and on a desktop. The program adds that from what the worker
+  saved. You cannot open them, so check only that they are there and cover each view that changes.
+  Ask for the ones that are missing, unless the worker gives a good reason or the section says that
+  GitHub did not take them.
 - **Weaker checks.** A test that is gone, skipped or looser, or a setting that makes fewer tests
   run, for example in `pyproject.toml` or `package.json`. That is fine only when the new behavior is
   right and the old test was not.

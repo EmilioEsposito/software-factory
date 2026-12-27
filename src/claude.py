@@ -14,12 +14,15 @@ from __future__ import annotations
 import math
 import os
 import time
+from pathlib import Path
 
 import github
 from agents import DONE, Bot, hosts_for, identity, instructions
+from screenshots import File
 from settings import SETTINGS
 
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
+OUTPUTS = "/mnt/session/outputs"  # Anthropic hands over the files in this folder
 GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
 
 
@@ -66,7 +69,7 @@ def definition(kind: str, repo: str, model: str) -> dict:
     return {
         "name": name,
         "model": {"id": model, "effort": "medium"},
-        "system": instructions(kind, repo),
+        "system": instructions(kind, repo, OUTPUTS),
         "mcp_servers": [GITHUB_TOOLS],
         "tools": [
             {
@@ -285,6 +288,22 @@ class Agent:
     def cents(self) -> int:
         cost = self.client.beta.sessions.retrieve(self.id).usage.list_cost
         return math.ceil(float(cost.amount)) if cost else 0
+
+    def files(self) -> list[File]:
+        """The screenshots that the worker saved. Anthropic lists them a moment after it stops."""
+        files = self.client.beta.files
+
+        def listed():
+            # Only this version of the API knows `scope_id`.
+            found = files.list(scope_id=self.id, betas=["managed-agents-2026-04-01"])
+            # It also lists what a session starts with. The newest of each name counts.
+            mine = sorted((f for f in found if f.downloadable), key=lambda f: f.created_at)
+            return list({Path(f.filename).name: f for f in mine}.values()) or None
+
+        return [
+            File(Path(f.filename).name, f.size_bytes, lambda f=f: files.download(f.id).read())
+            for f in github.wait_for(listed, minutes=0.25, every=5) or []
+        ]
 
     def last_message(self) -> str:
         events = self.client.beta.sessions.events

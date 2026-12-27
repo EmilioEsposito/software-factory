@@ -31,6 +31,7 @@ The worker then says why, and the run ends without a pull request.
 | [checks.py](../src/checks.py) | Holds the rules for a change |
 | [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
 | [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
+| [screenshots.py](../src/screenshots.py) | Puts the worker's screenshots into the pull request |
 | [codex.py](../src/codex.py) | The same on Codex. It also pushes what a worker there wrote |
 | [claude_gha.py](../src/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
 | [packages.py](../src/packages.py) | Unpacks the changed packages for that reviewer, without running them |
@@ -111,6 +112,21 @@ The same holds for [keys that the worker's tests need](setup.md#keys-for-the-wor
 repository has any. The program reads them from 1Password, in a process of its own, and the container
 gets a stand-in.
 
+## Screenshots
+
+When people can see a change, the worker saves pictures of it before and after, on a phone and on a
+desktop, or a short video if something moves. [Its prompt](../src/prompts/worker.md) says how. The
+platform hands those files over, and [screenshots.py](../src/screenshots.py) uploads them to GitHub as the
+worker's bot and adds them to the text of the pull request. After a fix, new ones replace the old.
+
+- The program takes at most 12 files of 10 MB, and only real pictures and videos. The names that it shows
+  can hold only `a-z`, `0-9` and `-`.
+- Everybody who can read the repository can see them, and GitHub offers no way to delete an upload.
+- The reviewer sends a visible change back when they are missing. It cannot open them, so only the
+  owner judges what they show.
+- They never stop a task. If one does not get to GitHub, the pull request says so.
+- GitHub has no documentation for that upload. `gh pr create --attach` uses the same address.
+
 ## Copies of the worker
 
 The worker can start copies of itself, for example to look into several errors side by side, and decides
@@ -150,7 +166,7 @@ message tells it to change nothing until asked. Pick an environment without keys
 change can contain text by strangers.
 
 When the reviewer approved the change, the comment also asks if it could have merged without the
-owner. A 👍 or 👎 on the comment is the answer, and nothing waits for it.
+owner. A 👍 or 👎 on the comment is the answer. Nothing waits for it, and no answer is fine too.
 [The scorecard](scorecard.md) says what it is for.
 
 So an upgrade that needs only new package versions can merge by itself, and one that needs anything

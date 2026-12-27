@@ -62,7 +62,7 @@ every change, so nothing is lost when a round is late.
   number, no reviews and no later commits, and two versions of one change go into different folders.
   The session that ran the round knows the ends, so it must not rate.
 - **Not the owner either, before answering.** The report hides a rating while "Could this have merged
-  without you?" is open, because the rating could steer the answer.
+  without you?" has no answer and the end is not known, because the rating could steer the answer.
 
 One leak remains: an author can edit the text of a pull request after the review.
 

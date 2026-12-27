@@ -35,6 +35,7 @@ from typing_extensions import is_typeddict
 import claude
 import codex
 import factory_agent
+import screenshots
 from settings import SETTINGS, FactoryError
 
 SHAPES = {  # what OpenAI's own package says about each body
@@ -347,6 +348,7 @@ class Container(OpenAI):
         self.told: list[str] = []
         self.turn, self.calls, self.files = 0, [], []
         self.results: list[dict] = []
+        self.shown: dict[str, bytes] = {}  # its screenshots
 
     def path(self, name: str):
         return self.folder / name.removeprefix("/workspace/")
@@ -403,9 +405,15 @@ class Container(OpenAI):
                 made = self.path(codex.OUTPUT)
                 known = {"path": codex.OUTPUT, "size_bytes": made.exists() and made.stat().st_size}
                 listed = [{"id": "artifact_1", "turn_id": f"turn_{self.turn}", **known}]
-                return {"data": listed if made.exists() else [], "has_more": False}
+                listed = listed if made.exists() else []
+                for name, content in self.shown.items():
+                    known = {"path": f"/workspace/outputs/{name}", "size_bytes": len(content)}
+                    listed.append({"id": name.replace("/", "~"), "turn_id": "turn_1", **known})
+                return {"data": listed, "has_more": False}
             case "GET", "/artifacts/artifact_1/content":
                 return self.path(codex.OUTPUT).read_bytes()
+            case "GET", content if content.startswith("/artifacts/"):
+                return self.shown[content.split("/")[2].replace("~", "/")]
         if (method, path) == ("GET", "/agents/environments/environment_1/files"):
             made = [codex.OUTPUT] if self.path(codex.OUTPUT).exists() else []
             return {"data": [{"path": name} for name in made], "has_more": False}
@@ -450,6 +458,21 @@ def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa:
     assert result["success"] and result["call_id"] == "call_1"
     assert "create_pull_request" in session["agent"]["instructions"]
     assert worker.deleted() == ["/vaults/vault_1", "/agents/sessions/session_1", "/files/file_1"]
+
+
+def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, hub, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(screenshots, "upload", lambda name, *rest: f"https://github.com/{name}")
+    worker.shown = {
+        "screenshots/page-before.png": b"\x89PNG\r\n\x1a\n1",
+        "screenshots/page-after.png": b"\x89PNG\r\n\x1a\n2",
+        "notes.png": b"\x89PNG\r\n\x1a\n3",
+    }
+    worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
+    assert factory_agent.main() == 0
+    body = hub.pulls[0]["body"]
+    assert body.startswith("It moves.") and "page-before.png" in body and "page-after.png" in body
+    assert "notes" not in body
+    assert "`/workspace/outputs/screenshots`" in worker.created()["agent"]["instructions"]
 
 
 def test_openai_gets_no_token_for_the_worker(worker, hub, cloud):  # noqa: F811

@@ -184,8 +184,8 @@ def report(facts: dict) -> str:
         end = outcome(pull, commit)
         for name, rating in known.items():
             by_criteria.setdefault(name, []).append((rating["chance"], end))
-        # The owner should answer before seeing what the AI thinks.
-        if commit == pull["newest"] and pull["asked"] and not pull["answer"]:
+        # The owner should answer before seeing what the AI thinks, but does not have to answer.
+        if commit == pull["newest"] and pull["asked"] and not pull["answer"] and not end:
             waiting += 1
             continue
         rating = newest(facts["ratings"], pull["number"], commit)
@@ -218,8 +218,8 @@ def report(facts: dict) -> str:
         parts.append(table(head, rows))
     if waiting:
         parts.append(
-            f"{waiting} more are hidden until the owner answers the question under the change, so "
-            "that the rating cannot steer the answer."
+            f"{waiting} more are hidden until the owner answers the question under the change, or "
+            "until its end is known, so that the rating cannot steer the answer."
         )
     return "\n\n".join(parts)
 

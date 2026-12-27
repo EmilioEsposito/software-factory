@@ -23,7 +23,9 @@ import time
 from pathlib import Path
 
 import github
+import screenshots
 from agents import DONE, Bot, hosts_for, identity, instructions
+from screenshots import File
 from settings import SETTINGS, FactoryError
 
 MAX_MINUTES = 50  # for one message, because the token for GitHub's tools lasts an hour
@@ -219,7 +221,7 @@ class Agent:
             expires_after={"anchor": "created_at", "seconds": 24 * 60 * 60},
         ).id
         self.vault = agents.vaults.create(name=title[:60]).id
-        prompt = instructions(kind, bot.repo)
+        prompt = instructions(kind, bot.repo, str(Path(OUTPUT).parent))
         if kind == "worker":
             prompt += (
                 "\n" + Path(__file__).with_name("prompts").joinpath("worker-codex.md").read_text()
@@ -404,6 +406,21 @@ class Agent:
                 file.write_bytes(artifacts.content(found.id, session_id=self.id).content)
                 return file
         return None
+
+    def files(self) -> list[File]:
+        """The screenshots that the worker saved. The newest of each name counts."""
+        artifacts = self.client.beta.agents.sessions.artifacts
+        folder = Path(OUTPUT).parent / screenshots.FOLDER
+        newest = {a.path: a for a in artifacts.list(self.id, order="asc")}
+        return [
+            File(
+                Path(path).name,
+                found.size_bytes,
+                lambda found=found: artifacts.content(found.id, session_id=self.id).content,
+            )
+            for path, found in newest.items()
+            if Path(path).parent == folder
+        ]
 
     def has_output(self) -> bool:
         """Whether the container has the worker's commits in the folder that OpenAI publishes."""
