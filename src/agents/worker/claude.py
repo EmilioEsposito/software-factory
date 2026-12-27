@@ -20,15 +20,15 @@ TOOLS = {
 
 GITHUB_TOOLS = ("create_pull_request", "add_reply_to_pull_request_comment")
 
-# It can start copies of itself, for example to look into several errors at once. A copy has
-# the same instructions, tools and container, and its cost counts towards the session's limit. The
-# worker cannot make up an agent of another kind, or start a workflow, which can have far more agents.
-# To take this back, use None. Anthropic keeps what an update leaves out.
+# It can start copies of itself, and agents that it defines with a name and instructions of their own.
+# Both get its tools and its container and nothing more, and their cost counts towards the session's
+# limit. A workflow stays off, because it can have far more agents. To take this back, use None.
+# Anthropic keeps what an update leaves out.
 SUBAGENTS = {
     "type": "multiagent_20261001",
     "subagents": {
         "type": "enabled",
-        "inline_agents": {"type": "disabled"},
+        "inline_agents": {"type": "enabled"},
         "predefined_agents": [{"type": "self"}],
     },
     "workflows": {"type": "disabled"},
