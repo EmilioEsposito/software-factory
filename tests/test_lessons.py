@@ -2,9 +2,8 @@
 
 import pytest
 
-import lessons
-import scorecard
-from helpers.settings import SETTINGS, FactoryError
+from shared.settings import SETTINGS, FactoryError
+from weekly import lessons, scorecard
 
 OWNER, WORKER = {"login": SETTINGS.owner}, {"login": "worker-bot[bot]"}
 AT = "2026-01-05T08:00:00Z"
@@ -92,6 +91,6 @@ def test_a_row_that_does_not_fit_stops_it(wrong):
 
 
 def test_the_example_in_the_guide_can_be_read():
-    text = (lessons.Path(__file__).parent.parent / "docs/lessons.md").read_text()
+    text = (lessons.Path(__file__).parents[1] / "docs/lessons.md").read_text()
     (example,) = lessons.read_list(text)
     assert example["kind"] == "critique" and not example["again"]

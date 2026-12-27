@@ -18,8 +18,8 @@ Do this in the folder of each repository. `R` is `ratings/<repository>.json` in 
 reports. [docs/risk.md](../../../docs/risk.md) says what the ratings are for.
 
 ```bash
-python ../software-factory/src/scorecard.py --json > /tmp/<repository>-facts.json
-python ../software-factory/src/risk.py prepare /tmp/<repository>-facts.json "$R" /tmp/cases-<repository>
+python ../software-factory/src/weekly/scorecard.py --json > /tmp/<repository>-facts.json
+python ../software-factory/src/weekly/risk.py prepare /tmp/<repository>-facts.json "$R" /tmp/cases-<repository>
 ```
 
 If there is something to rate, start one fresh subagent for each numbered folder in the cases, never a
@@ -33,7 +33,7 @@ with the path of its folder:
 > only: done.
 
 ```bash
-python ../software-factory/src/risk.py save "$R" /tmp/cases-<repository>
+python ../software-factory/src/weekly/risk.py save "$R" /tmp/cases-<repository>
 ```
 
 If any of this fails, go on, and say in the report that the new changes were not rated.
@@ -44,11 +44,11 @@ If any of this fails, go on, and say in the report that the new changes were not
 `2026-01-05-2`. In the folder of each repository:
 
 ```bash
-python ../software-factory/src/scorecard.py --ratings "$R" --json > /tmp/<repository>.json
+python ../software-factory/src/weekly/scorecard.py --ratings "$R" --json > /tmp/<repository>.json
 PYTHONPATH=../software-factory/src python -c \
-  'import json, sys, scorecard; print(scorecard.report(json.load(open(sys.argv[1]))))' \
+  'import json, sys; from weekly import scorecard; print(scorecard.report(json.load(open(sys.argv[1]))))' \
   /tmp/<repository>.json > /tmp/<repository>.md
-python ../software-factory/src/lessons.py
+python ../software-factory/src/weekly/lessons.py
 ```
 
 Check that each JSON file can be read, and copy both files into `D`. Keep every older folder, because

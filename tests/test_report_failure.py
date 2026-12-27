@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from helpers import github
-from helpers.settings import FOLDER
+from shared import github
+from shared.settings import FOLDER
 
-PROGRAM = Path(github.__file__).parents[1] / "report_failure.py"
+PROGRAM = Path(github.__file__).parents[1] / "light_factory/report_failure.py"
 FILE = f"{FOLDER}/settings.toml"
 TEXT = Path(FILE).read_text()
 # Stands in for GitHub: it notes each call, and it refuses an unknown name as GitHub does.

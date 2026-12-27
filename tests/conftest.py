@@ -15,6 +15,6 @@ def pytest_collection():
 @pytest.fixture(autouse=True)
 def a_task_costs_five_dollars(monkeypatch):
     """Keep the real limit out of the tests, so that raising it changes none of them."""
-    import run_task  # not at the top, for the same reason as above
+    from light_factory import agent_task  # not at the top, for the same reason as above
 
-    monkeypatch.setattr(run_task, "MAX_DOLLARS", 5)
+    monkeypatch.setattr(agent_task, "MAX_DOLLARS", 5)

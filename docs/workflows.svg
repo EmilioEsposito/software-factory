@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 832" width="480" role="img" aria-label="How the factory's workflows start each other">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 1287" width="480" role="img" aria-label="Triggers start the factory. Its dark part merges routine updates with a script, and its light part gives tasks to AI agents">
 <style>
   svg { --page: #fff; --text: #1f2328; --soft: #59636e; --line: #818b98;
     --blue: #ddf4ff; --blue-edge: #54aeff; --gray: #f6f8fa; --gray-edge: #afb8c1;
@@ -18,6 +18,10 @@
   .teal { fill: var(--teal); stroke: var(--teal-edge); }
   .green { fill: var(--green); stroke: var(--green-edge); }
   .amber { fill: var(--amber); stroke: var(--amber-edge); }
+  .panel { fill: none; stroke: var(--gray-edge); stroke-dasharray: 5 4; }
+  .part { font-size: 17px; font-weight: 700; fill: var(--text); }
+  .code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .plain { fill: var(--page); stroke: var(--blue-edge); }
   .arrow { fill: none; stroke: var(--line); stroke-width: 1.5; }
 </style>
 <defs>
@@ -25,78 +29,93 @@
     <path class="arrow" d="M1 1L9 5L1 9"/>
   </marker>
 </defs>
-<rect width="360" height="832" fill="var(--page)"/>
-
-<text x="8" y="16">What starts the agent (times in UTC)</text>
-
-<rect class="blue" x="8" y="26" width="304" height="82" rx="8"/>
-<text class="name" x="20" y="47">factory-dependencies</text>
-<text x="20" y="65">Every day, 09:37</text>
-<text x="20" y="81">Merges routine updates itself, without AI</text>
-<text x="20" y="97">Hands over: one upgrade that needs new code</text>
-
-<rect class="blue" x="8" y="120" width="304" height="66" rx="8"/>
-<text class="name" x="20" y="141">factory-issues</text>
-<text x="20" y="159">When the owner adds the label “factory”</text>
-<text x="20" y="175">or comments “retry” where help is needed</text>
-
-<rect class="gray" x="8" y="198" width="304" height="50" rx="8"/>
-<text class="name" x="20" y="219">A person, by hand</text>
-<text x="20" y="237">Hands over: a title and a task</text>
-
-<rect class="blue" x="8" y="260" width="304" height="82" rx="8"/>
-<text class="name" x="20" y="281">factory-errors</text>
-<text x="20" y="299">Every day, 13:00 and 22:30</text>
-<text x="20" y="315">Hands over: only errors that are not settled</text>
-<text x="20" y="331">If there are none, no agent starts</text>
-
-<path class="arrow" d="M32 390V344" marker-end="url(#tip)"/>
-<text x="42" y="371">Reads it first</text>
-<path class="arrow" d="M144 342V388" marker-end="url(#tip)"/>
-<text x="154" y="371">Notes what it hands over</text>
-
-<rect class="amber" x="8" y="390" width="304" height="66" rx="8"/>
-<text class="name" x="20" y="411">Issue “Errors from production”</text>
-<text x="20" y="429">The memory: a decision for each error</text>
-<text x="20" y="445">Settled: left alone unless it comes back</text>
-
-<path class="arrow" d="M32 504V458" marker-end="url(#tip)"/>
-<text x="42" y="485">Writes its decisions on the errors</text>
-
-<path class="arrow" d="M312 153H338M312 223H338M312 301H338"/>
-<path class="arrow" d="M312 67H338V502" marker-end="url(#tip)"/>
-
-<rect class="blue" x="8" y="504" width="344" height="168" rx="8"/>
-<text class="name" x="20" y="525">factory-agent</text>
-<text x="20" y="543">No schedule. One task at a time</text>
-<rect class="teal" x="20" y="556" width="88" height="34" rx="6"/>
-<text class="step" x="64" y="578">Worker</text>
-<rect class="teal" x="136" y="556" width="88" height="34" rx="6"/>
-<text class="step" x="180" y="578">Tests</text>
-<rect class="teal" x="252" y="556" width="88" height="34" rx="6"/>
-<text class="step" x="296" y="578">Reviewer</text>
-<path class="arrow" d="M108 573H134" marker-end="url(#tip)"/>
-<path class="arrow" d="M224 573H250" marker-end="url(#tip)"/>
-<path class="arrow" d="M180 590V608"/>
-<path class="arrow" d="M296 590V608H64V592" marker-end="url(#tip)"/>
-<text x="180" y="626" text-anchor="middle">Problems go back, twice at most</text>
-<text x="180" y="656" text-anchor="middle">The last job attaches the screenshots</text>
-
-<path class="arrow" d="M90 672V698" marker-end="url(#tip)"/>
-<rect class="green" x="8" y="700" width="164" height="98" rx="8"/>
-<text class="name" x="20" y="721">Pull request</text>
-<text x="20" y="739">Merged by the owner,</text>
-<text x="20" y="755">or by the reviewer if</text>
-<text x="20" y="771">the rules allow it. Then</text>
-<text x="20" y="787">it goes to production</text>
-
-<path class="arrow" d="M270 672V698" marker-end="url(#tip)"/>
-<rect class="amber" x="188" y="700" width="164" height="98" rx="8"/>
-<text class="name" x="200" y="721">Issue “Factory</text>
-<text class="name" x="200" y="738">needs help: …”</text>
-<text x="200" y="756">If there is no pull</text>
-<text x="200" y="772">request. The owner</text>
-<text x="200" y="788">comments “retry”</text>
-
-<text x="8" y="820">Blue: a workflow. Yellow: an issue</text>
+<rect width="384" height="1287" fill="var(--page)"/>
+<rect class="panel" x="6" y="8" width="372" height="480" rx="12"/>
+<rect class="panel" x="6" y="512" width="372" height="324" rx="12"/>
+<rect class="panel" x="6" y="872" width="372" height="387" rx="12"/>
+<text class="part" x="20" y="34">Triggers</text>
+<text x="20" y="52">What starts the factory. No AI</text>
+<rect class="gray" x="20" y="64" width="300" height="66" rx="8"/>
+<text class="name" x="32" y="85">A person</text>
+<text class="code" x="32" y="103">workflow_dispatch</text>
+<text x="32" y="119">Writes a title and a task</text>
+<rect class="blue" x="20" y="142" width="300" height="66" rx="8"/>
+<text class="name" x="32" y="163">factory-issues</text>
+<text class="code" x="32" y="181">issues: labeled, issue_comment: retry</text>
+<text x="32" y="197">The owner’s label “factory”, or a comment</text>
+<rect class="blue" x="20" y="220" width="300" height="66" rx="8"/>
+<text class="name" x="32" y="241">factory-errors</text>
+<text class="code" x="32" y="259">schedule: 13:00 and 22:30 UTC</text>
+<text x="32" y="275">New errors in production, from Logfire</text>
+<path class="arrow" d="M44 330V288" marker-end="url(#tip)"/>
+<text x="54" y="313">Reads it first</text>
+<path class="arrow" d="M156 286V328" marker-end="url(#tip)"/>
+<text x="166" y="313">Notes what it hands over</text>
+<rect class="amber" x="20" y="330" width="300" height="66" rx="8"/>
+<text class="name" x="32" y="351">Issue “Errors from production”</text>
+<text x="32" y="369">The memory. The light factory writes its</text>
+<text x="32" y="385">decision on each error in here</text>
+<rect class="gray" x="20" y="408" width="300" height="66" rx="8"/>
+<text class="name" x="32" y="429">Security alerts</text>
+<text class="code" x="32" y="447">schedule: 09:37 UTC</text>
+<text x="32" y="463">From Dependabot, about a flaw in a package</text>
+<path class="arrow" d="M100 474V578" marker-end="url(#tip)"/>
+<text class="part" x="120" y="538">Dark factory</text>
+<text x="120" y="556">A script, no AI</text>
+<rect class="blue" x="20" y="580" width="300" height="166" rx="8"/>
+<text class="name" x="32" y="601">factory-dependencies</text>
+<text class="code" x="32" y="618">update_dependencies.py</text>
+<rect class="plain" x="32" y="630" width="76" height="30" rx="6"/>
+<text class="step" x="70" y="650">plan</text>
+<rect class="plain" x="128" y="630" width="76" height="30" rx="6"/>
+<text class="step" x="166" y="650">resolve</text>
+<path class="arrow" d="M108 645H126" marker-end="url(#tip)"/>
+<rect class="plain" x="224" y="630" width="76" height="30" rx="6"/>
+<text class="step" x="262" y="650">land</text>
+<path class="arrow" d="M204 645H222" marker-end="url(#tip)"/>
+<text x="32" y="680">Sorts the alerts, raises the versions, and</text>
+<text x="32" y="696">checks each package against npm or PyPI.</text>
+<text x="32" y="712">Merges when the tests pass. If it is stuck, it</text>
+<text x="32" y="728">opens an issue “Factory needs help: …”</text>
+<path class="arrow" d="M100 746V770" marker-end="url(#tip)"/>
+<rect class="green" x="20" y="772" width="300" height="50" rx="8"/>
+<text class="name" x="32" y="793">Merged, and in production</text>
+<text x="32" y="811">Nobody reads the change</text>
+<text x="342" y="859" text-anchor="end">An upgrade that needs new code</text>
+<text class="part" x="20" y="898">Light factory</text>
+<text x="20" y="916">AI agents. A person reads the change</text>
+<path class="arrow" d="M320 175H352M320 97H352M320 253H352M320 610H352"/>
+<path class="arrow" d="M352 97V928" marker-end="url(#tip)"/>
+<rect class="blue" x="20" y="930" width="344" height="190" rx="8"/>
+<text class="name" x="32" y="951">factory-agent</text>
+<text class="code" x="32" y="968">agent_task.py, one task at a time</text>
+<rect class="teal" x="32" y="982" width="88" height="34" rx="6"/>
+<text class="step" x="76" y="1004">Worker</text>
+<rect class="plain" x="148" y="982" width="88" height="34" rx="6"/>
+<text class="step" x="192" y="1004">Tests</text>
+<path class="arrow" d="M120 999H146" marker-end="url(#tip)"/>
+<rect class="teal" x="264" y="982" width="88" height="34" rx="6"/>
+<text class="step" x="308" y="1004">Reviewer</text>
+<path class="arrow" d="M236 999H262" marker-end="url(#tip)"/>
+<path class="arrow" d="M192 1016V1034"/>
+<path class="arrow" d="M308 1016V1034H76V1018" marker-end="url(#tip)"/>
+<text x="192" y="1052" text-anchor="middle">Problems go back, twice at most</text>
+<text x="32" y="1076">Worker: Claude Managed Agents or Codex</text>
+<text x="32" y="1092">Reviewer: the same, or Claude Code in the job</text>
+<text x="32" y="1108">checks.py: what an agent may change</text>
+<path class="arrow" d="M100 1120V1144" marker-end="url(#tip)"/>
+<path class="arrow" d="M284 1120V1144" marker-end="url(#tip)"/>
+<rect class="green" x="20" y="1146" width="164" height="98" rx="8"/>
+<text class="name" x="32" y="1167">Pull request</text>
+<text x="32" y="1185">With screenshots. The</text>
+<text x="32" y="1201">owner reads and merges</text>
+<text x="32" y="1217">it. Then it goes to</text>
+<text x="32" y="1233">production</text>
+<rect class="amber" x="200" y="1146" width="164" height="99" rx="8"/>
+<text class="name" x="212" y="1167">Issue “Factory</text>
+<text class="name" x="212" y="1184">needs help: …”</text>
+<text x="212" y="1202">If there is no pull</text>
+<text x="212" y="1218">request. The owner</text>
+<text x="212" y="1234">comments “retry”</text>
+<text x="8" y="1277">Blue: a script. Teal: an AI agent. Yellow: an issue</text>
 </svg>

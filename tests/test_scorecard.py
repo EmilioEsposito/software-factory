@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-import scorecard
-from helpers import github
-from helpers.settings import SETTINGS
+from shared import github
+from shared.settings import SETTINGS
+from weekly import scorecard
 
 WORKER, REVIEWER = {"login": "worker-bot[bot]"}, {"login": "reviewer-bot[bot]"}
 OWNER = {"login": SETTINGS.owner}
@@ -145,7 +145,9 @@ def test_the_files_decide_the_kind(branch, files, expected):
 
 
 def test_the_proof_that_the_worker_is_told_to_write_is_found():
-    text = (Path(scorecard.__file__).parent / "agents/worker/prompt.md").read_text()
+    text = (
+        Path(scorecard.__file__).parents[1] / "light_factory/agents/worker/prompt.md"
+    ).read_text()
     assert len(scorecard.proof(text[text.index("## Validation") :])) == 2
     assert scorecard.proof("It works.") == []
 

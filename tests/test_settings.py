@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from helpers.settings import FOLDER, SETTINGS, FactoryError, Hold, Settings, read
+from shared.settings import FOLDER, SETTINGS, FactoryError, Hold, Settings, read
 
 TEXT = (FOLDER / "settings.toml").read_text()
 

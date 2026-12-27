@@ -49,7 +49,7 @@ jobs:
         with:
           python-version-file: repo/.python-version
       - run: sh .github/software-factory/prepare.sh investigate
-      - run: python ../factory/src/logfire_investigate.py
+      - run: python ../factory/src/triggers/errors.py
         env:
           LOGFIRE_GHA_TOKEN: ${{ secrets.LOGFIRE_GHA_TOKEN }}
           GH_TOKEN: ${{ github.token }}

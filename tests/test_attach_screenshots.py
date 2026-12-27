@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-import attach_screenshots
-from helpers import github
-from helpers.settings import FactoryError
+from light_factory import attach_screenshots
+from shared import github
+from shared.settings import FactoryError
 
 BLOB = "https://github.com/owner/repo/blob/c1"
 LINK = "https://github.com/user-attachments/assets/a-"

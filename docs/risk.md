@@ -6,7 +6,7 @@ compared with what happened. "Low risk" is then a line that the data shows, not 
 wrote.
 
 **Nothing merges because of this.** No workflow runs it. What waits for the owner stays in
-`CODEOWNERS`, [checks.py](../src/rules/checks.py) and `FACTORY_AGENT_MERGES`.
+`CODEOWNERS`, [checks.py](../src/light_factory/checks.py) and `FACTORY_AGENT_MERGES`.
 
 ```mermaid
 flowchart LR
@@ -39,8 +39,8 @@ Run it in the folder of a repository that uses the factory, with a clone of this
 
 ```bash
 git fetch origin main
-python ../software-factory/src/scorecard.py --json > facts.json
-python ../software-factory/src/risk.py prepare facts.json ratings.json cases
+python ../software-factory/src/weekly/scorecard.py --json > facts.json
+python ../software-factory/src/weekly/risk.py prepare facts.json ratings.json cases
 ```
 
 That writes one file for each change that the current criteria have not rated, into `cases/1` and
@@ -49,8 +49,8 @@ in this folder, and answer it for each other file here. Judge each one alone. Re
 folder. Write `answers.json`, which maps each file's name without `.md` to its answer." Then:
 
 ```bash
-python ../software-factory/src/risk.py save ratings.json cases
-python ../software-factory/src/scorecard.py --ratings ratings.json
+python ../software-factory/src/weekly/risk.py save ratings.json cases
+python ../software-factory/src/weekly/scorecard.py --ratings ratings.json
 ```
 
 The [scorecard](scorecard.md) then has a section with the ratings, the riskiest first. GitHub keeps
@@ -80,7 +80,7 @@ often the first got the higher chance. All of them would be perfect, and half is
 
 ## How the criteria learn
 
-The criteria are in [the rater's prompt](../src/agents/risk_rater/prompt.md), and the last part of it is a list of lessons.
+The criteria are in [the rater's prompt](../src/light_factory/agents/risk_rater/prompt.md), and the last part of it is a list of lessons.
 
 1. Take the guesses that were most wrong: a low chance with trouble, or a high one that turned out fine.
 2. Ask what the AI could have seen in the change itself. If it could not have known, there is no lesson.

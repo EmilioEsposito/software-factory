@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from test_run_task import (  # noqa: F401 - the fixtures
+from test_agent_task import (  # noqa: F401 - the fixtures
     UPGRADE,
     agree,
     cloud,
@@ -15,10 +15,10 @@ from test_run_task import (  # noqa: F401 - the fixtures
     repositories,
 )
 
-import run_task
-from helpers import screenshots
-from helpers.screenshots import File, Screenshots
-from helpers.settings import FactoryError
+from light_factory import agent_task
+from light_factory.helpers import screenshots
+from light_factory.helpers.screenshots import File, Screenshots
+from shared.settings import FactoryError
 
 PNG = b"\x89PNG\r\n\x1a\n"
 WHEN = ("before", "after")
@@ -151,10 +151,10 @@ def test_the_reviewer_sees_them_and_a_refusal_does_not_stop_the_task(
             return objects(*command[2:])
         return known(token, *command)
 
-    known, objects.refuses = run_task.github.as_bot, refuses
-    monkeypatch.setattr(run_task.github, "as_bot", as_bot)
+    known, objects.refuses = agent_task.github.as_bot, refuses
+    monkeypatch.setattr(agent_task.github, "as_bot", as_bot)
     cloud.files = [("page-before.png", PNG)]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
     link = "![Page before](https://github.com/owner/repo/blob/3/page-before.png?raw=true)"
     says = "`page-before.png` did not get to GitHub." if refuses else link
@@ -163,6 +163,6 @@ def test_the_reviewer_sees_them_and_a_refusal_does_not_stop_the_task(
 
 def test_a_mistake_with_them_does_not_stop_the_task(cloud, hub, agree, monkeypatch, capsys):  # noqa: F811
     monkeypatch.setattr(Screenshots, "add", lambda *a: 1 / 0)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert hub.pulls[0]["body"] == "It moves."
     assert "The screenshots did not get to GitHub: ZeroDivisionError" in capsys.readouterr().out
