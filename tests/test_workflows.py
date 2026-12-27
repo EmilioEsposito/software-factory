@@ -26,15 +26,6 @@ LANES = (
 )
 
 
-# Until every repository calls the new names. Then these files can go.
-OLD_NAMES = {
-    "dependency_factory": "factory-dependencies",
-    "factory_agent": "factory-agent-task",
-    "issue_task": "factory-issues",
-    "logfire_investigate": "factory-errors",
-}
-
-
 def read(path: Path) -> dict:
     """Every value stays a text. Otherwise YAML takes the key `on` for `true`."""
     return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
@@ -54,12 +45,6 @@ def writes(job: dict) -> set[str]:
 
 def steps_with(job: dict, action: str) -> list[dict]:
     return [step for step in job["steps"] if step.get("uses", "").startswith(f"{action}@")]
-
-
-@pytest.mark.parametrize("old", OLD_NAMES)
-def test_an_old_name_does_the_same(old):
-    new = WORKFLOWS / f"{OLD_NAMES[old]}.yml"
-    assert (WORKFLOWS / f"{old}.yml").read_text() == new.read_text()
 
 
 # --- What all jobs have in common --------------------------------------------

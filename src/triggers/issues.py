@@ -89,8 +89,7 @@ def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
     if not state:
         return "There is nothing to try again here. The text above says what you can do.", False
     if state.get("updates"):
-        file = github.file_of(github.UPDATES)
-        github.run("gh", "workflow", "run", file, "--repo", repo, "--ref", "main")
+        github.run("gh", "workflow", "run", github.UPDATES, "--repo", repo, "--ref", "main")
         unread = " It uses no AI, so nobody reads the rest of your comment." if words else ""
         return f"[The check]({github.link_to(repo, github.UPDATES)}) runs again now.{unread}", True
     if os.environ.get("AGENT_IS_ON") != "true":

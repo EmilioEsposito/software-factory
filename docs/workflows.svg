@@ -22,10 +22,6 @@
   .part { font-size: 17px; font-weight: 700; fill: var(--text); }
   .code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .plain { fill: var(--page); stroke: var(--blue-edge); }
-  .panel { fill: none; stroke: var(--gray-edge); stroke-dasharray: 5 4; }
-  .part { font-size: 17px; font-weight: 700; fill: var(--text); }
-  .code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .plain { fill: var(--page); stroke: var(--blue-edge); }
   .arrow { fill: none; stroke: var(--line); stroke-width: 1.5; }
 </style>
 <defs>
@@ -87,7 +83,7 @@
 <path class="arrow" d="M320 175H352M320 97H352M320 253H352M320 441H352M320 610H352"/>
 <path class="arrow" d="M352 97V912" marker-end="url(#tip)"/>
 <rect class="blue" x="20" y="914" width="344" height="190" rx="8"/>
-<text class="name" x="32" y="935">factory-agent</text>
+<text class="name" x="32" y="935">factory-agent-task</text>
 <text class="code" x="32" y="952">agent_task.py, one task at a time</text>
 <rect class="teal" x="32" y="966" width="88" height="34" rx="6"/>
 <text class="step" x="76" y="988">Worker</text>
