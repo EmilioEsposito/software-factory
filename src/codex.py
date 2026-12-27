@@ -26,7 +26,7 @@ import github
 import screenshots
 from agents import DONE, Bot, hosts_for, identity, instructions
 from screenshots import File
-from settings import SETTINGS, FactoryError
+from settings import FOLDER, SETTINGS, FactoryError
 
 MAX_MINUTES = 50  # for one message, because the token for GitHub's tools lasts an hour
 GITHUB_TOOLS = "https://api.githubcopilot.com/mcp/"
@@ -37,6 +37,11 @@ DEPTH = 500
 BRANCHES = "refs/heads/factory-agent/*"
 OUTPUT = "/workspace/outputs/branches.bundle"  # OpenAI publishes this folder after each turn
 MAX_OUTPUT = 50 * 2**20
+# The repository's script that installs its tools and starts its database. Only before the worker
+# starts may a command change the system. If the script fails, the worker still starts, reads why in
+# this log and does what it can.
+PREPARE = f"{FOLDER}/container.sh"
+PREPARED = "/tmp/container.log"
 
 # What the worker's `origin` does with a push. GitHub has the same rules, and the program checks what
 # comes out, so these are only here to tell the worker at once.
@@ -147,6 +152,9 @@ def environment(kind: str, repo: str, commit: str, file: str) -> dict:
         for name, text in HOOKS.items():
             hook = f"{COPY}/hooks/{name}"
             commands.append(f"printf %s {shlex.quote(text)} > {hook} && chmod +x {hook}")
+        # Last, and never with an exit status, because OpenAI would not start the worker then.
+        run = f"timeout 600 bash {PREPARE} > {PREPARED} 2>&1"
+        commands.append(f"cd {folder} && if [ -f {PREPARE} ]; then {run} || true; fi")
     return {
         "type": "openai_hosted",
         "network": {

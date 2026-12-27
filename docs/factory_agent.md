@@ -51,6 +51,7 @@ not the usual one. The platform is `claude` or `codex`, and the reviewer can als
 | --- | --- | --- |
 | Can be | Worker and reviewer | Worker and reviewer |
 | Gets the repository | From GitHub, with a token that can only read | As a file with `main` and the branches of the factory. Its container cannot reach GitHub |
+| Prepares its container | Runs the repository's [`container.sh`](setup.md#the-workers-container) itself | The program runs it before the worker starts. After that, the worker can only write to the repository and `/tmp` |
 | Pushes and opens a pull request | Itself, with tokens that Anthropic keeps outside the container | Through the program. No token of the worker's bot is at OpenAI, because one lasts an hour and a running container never gets a new one |
 | Is stopped at its limit | By Anthropic | By OpenAI, which calls this "best effort": its count can lag behind, so an agent can cost more than its limit. While OpenAI does not know the cost, the program counts the whole limit as spent |
 | Can be looked at later | In the Console | No. The program deletes the session at the end, because OpenAI keeps its container alive. The review on GitHub stays |

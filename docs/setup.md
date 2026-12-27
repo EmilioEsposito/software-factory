@@ -29,6 +29,8 @@ Copy [example/.github](../example/.github) and change each file:
 - **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/prompts). The
   worker needs the commands that prepare its container and run the tests. The reviewer needs to know
   what the tests covered.
+- **`container.sh`**: it prepares [the worker's container](#the-workers-container), so that the worker can run
+  your apps and tests there. It is optional.
 - **`prepare.sh`**: it runs in the jobs `resolve`, `task` and `investigate`, for example to change
   which certificates a job trusts. It never runs in the job that merges routine updates.
 - **`CODEOWNERS`**: every file needs you, except the ones that only list versions.
@@ -54,6 +56,29 @@ When that stops an agent, the issue "Software factory needs help" names the mist
 | `errors.project` | The project in Logfire, with its organization |
 | `errors.services` | The services whose errors count |
 | `errors.folders` | The folders with your own code |
+
+### The worker's container
+
+The worker should be able to start your apps and look at them. For that, `container.sh` installs the
+tools and packages that the repository pins, and starts what the apps need, such as a test database.
+When it runs depends on the platform:
+
+| Platform | When it runs |
+| --- | --- |
+| `codex` | The factory runs it before the worker starts, because the worker itself can only write to the repository and `/tmp` there. Its output is in `/tmp/container.log`. If it fails, the worker still starts |
+| `claude` | The worker runs it first, because Anthropic offers no step before that. It can change the system there |
+
+So `worker.md` tells the worker to run it if it has not run yet, as
+[the example](../example/.github/software-factory/worker.md) does. These rules make it work in both
+places, and in any other container, such as that of a cloud session of your own:
+
+- It can run again without harm.
+- At the end, it writes the settings that each shell needs into a file in `/tmp`, such as `PATH` and
+  the address of the test database. No file means that it did not work.
+- It keeps caches in `/tmp`, so that the worker can still install a package on Codex.
+- It downloads only from npm, PyPI and `agents.allowed_hosts`. OpenAI's container is a Debian without
+  Postgres or a browser. To install those, allow `deb.debian.org`.
+- It holds no key. Local values, such as the password of the test database, are made up.
 
 ## 3. Create the bots
 
@@ -228,8 +253,8 @@ about 500 commits. OpenAI takes at most 50 MiB. This also needs no API key.
    `OPENAI_SERVICE_ACCOUNT_ID`. They are not secrets.
 5. Write `reviewer = "codex"` or `worker = "codex"` in `settings.toml`. To go back, write `claude` again.
 
-The worker also needs its `worker.md` to work in OpenAI's container, which can lack tools that
-Anthropic's has. Look closely at its first task.
+The worker also needs [its `container.sh`](#the-workers-container) to work in OpenAI's container, which
+lacks tools that Anthropic's has. Look closely at its first task.
 
 ### A reviewer on your Claude plan
 

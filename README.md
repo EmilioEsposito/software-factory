@@ -52,7 +52,8 @@ your repository
     ├── CODEOWNERS                    which files the bots may change without you
     ├── software-factory
     │   ├── settings.toml             what the factory has to know about the repository
-    │   ├── worker.md                 how the worker prepares its container and runs the tests
+    │   ├── container.sh              what the worker's container needs to run the apps
+    │   ├── worker.md                 how the worker runs the apps and the tests
     │   ├── reviewer.md               what those tests cover
     │   └── prepare.sh                what a job needs before it installs packages
     └── workflows

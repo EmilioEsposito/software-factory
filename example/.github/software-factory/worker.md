@@ -3,13 +3,13 @@
 ```bash
 cd /workspace/example
 git fetch origin main:refs/remotes/origin/main
-uv sync --locked
-pnpm install --frozen-lockfile
+[ -f /tmp/example-settings.sh ] || bash .github/software-factory/container.sh
+. /tmp/example-settings.sh
 ```
 
-The first command tells Git what `origin/main` is, so that your change can be compared with it. Use
-the versions of uv and pnpm that the repository pins, because another version can write a lockfile
-differently.
+The first command tells Git what `origin/main` is, so that your change can be compared with it. The
+script installs the packages and starts a test database. The settings hold for one shell, so repeat
+the last line in each new one. If a step fails, read the script and do what is needed.
 
 # Test
 
