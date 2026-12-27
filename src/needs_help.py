@@ -139,7 +139,7 @@ def quoted(reason: str) -> str:
 
     A phone wraps this, but not a block of code.
     """
-    said = " ".join(reason.replace("`", "'").replace("**", "").split())
+    said = " ".join(reason.replace("`", "'").replace("**", "").replace("<!--", "<!-").split())
     if len(said) > MAX_REASON:
         said = f"{said[:MAX_REASON]} …"
     return f"> `{said}`"
@@ -168,16 +168,19 @@ def texts(repo: str, issue: dict) -> list[str]:
     path = f"repos/{repo}/issues/{issue['number']}/comments?per_page=100"
     comments = json.loads(github.run("gh", "api", path))
     ours = [one["body"] or "" for one in (issue, *comments) if one["user"]["login"] == BOT]
-    last = max((n for n, text in enumerate(ours) if RETRIED in text), default=-1)
+    last = max((n for n, text in enumerate(ours) if text.rstrip().endswith(RETRIED)), default=-1)
     return ours[last + 1 :]
 
 
 def state(repo: str, issue: dict) -> dict | None:
-    """What a retry has to start, from the newest text that says so."""
+    """What a retry has to start, from the newest request. None if that one offers no retry.
+
+    Only the very end of our own text counts, because what comes before can quote anything.
+    """
     path = f"repos/{repo}/issues/{issue['number']}/comments?per_page=100"
     comments = json.loads(github.run("gh", "api", path))
     for one in reversed((issue, *comments)):
-        found = re.search(r"<!-- retry: (.*) -->", one["body"] or "")
+        found = re.search(r"\n<!-- retry: (.*) -->\s*\Z", one["body"] or "")
         if found and one["user"]["login"] == BOT:
             return json.loads(found[1])
     return None
@@ -208,10 +211,12 @@ def ask(
         f"Not sure? [Ask Claude]({claude(repo, prompt)}), or [read the run]({run}). "
         "This issue closes itself once it is settled."
     )
-    # `>` is written as a code, so that no task can end the comment.
-    kept = f"\n\n<!-- retry: {json.dumps(again).replace('>', '\\u003e')} -->" if again else ""
-    if len(body + kept) <= MAX_BODY:
-        body += kept
+    # `>` is written as a code, so that no task can end the comment. Without a retry it says `null`, so
+    # that nobody starts what an older text offered.
+    kept = json.dumps(again).replace(">", "\\u003e")
+    if len(body + kept) > MAX_BODY:
+        kept = "null"
+    body += f"\n\n<!-- retry: {kept} -->"
     if issue:
         comment(repo, issue["number"], body)
         number = issue["number"]
