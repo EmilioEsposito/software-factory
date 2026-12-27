@@ -77,7 +77,8 @@ places, and in any other container, such as that of a cloud session of your own:
   the address of the test database. No file means that it did not work.
 - It keeps caches in `/tmp`, so that the worker can still install a package on Codex.
 - It downloads only from npm, PyPI and `agents.allowed_hosts`. OpenAI's container is a Debian without
-  Postgres or a browser. To install those, allow `deb.debian.org`.
+  Postgres or a browser. Its list of package sources names `snapshot.debian.org`, so to install those,
+  allow that host, or allow `deb.debian.org` and give `apt-get` a list that names it.
 - It holds no key. Local values, such as the password of the test database, are made up.
 
 ## 3. Create the bots
