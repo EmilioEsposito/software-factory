@@ -1,0 +1,34 @@
+name: probe
+# Temporary: shows what GitHub makes of a step that may fail. Removed again before the pull request.
+on:
+  push:
+    branches: [claude/beautiful-goldberg-epjat0]
+permissions: {}
+jobs:
+  task:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [works, stops, too-long, breaks-before, cannot-report]
+    env:
+      CASE: ${{ matrix.case }}
+    steps:
+      - run: test "$CASE" != breaks-before
+      - id: task
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          case "$CASE" in
+            stops|cannot-report) echo "reason=no pull request" >> "$GITHUB_OUTPUT"; exit 1;;
+            too-long) sleep 200;;
+          esac
+      - name: report
+        if: ${{ failure() || steps.task.outcome == 'failure' }}
+        env:
+          REASON: ${{ steps.task.outputs.reason }}
+        run: |
+          echo "reported: $REASON"
+          test "$CASE" != cannot-report
