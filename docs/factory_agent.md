@@ -157,7 +157,8 @@ honest worker on track. What holds back a tricked one is the network of the cont
 
 The agents have no web search. With `worker_mcps = ["context7"]` in [the settings](setup.md#settings),
 the worker can ask [Context7](https://context7.com) for the current documentation of a library. This is a
-trial, so it is off unless a repository turns it on, and only a worker on `claude` can have it.
+trial, so it is off unless a repository turns it on, and only a worker on `claude` can have it. A run that
+picks another platform goes on without it.
 
 - **What it can do:** two tools that only read, `resolve-library-id` and `query-docs`. Whatever else the
   server offers stays off.

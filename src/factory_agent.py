@@ -82,8 +82,10 @@ def platform(kind: str) -> tuple[type[Platform], str]:
         )
     if kind == "worker" and SETTINGS.agents.worker_keys and not chosen.HIDES_KEYS:
         raise FactoryError(f"{name!r} cannot hide worker_keys from the container")
-    if kind == "worker" and (unknown := set(SETTINGS.agents.worker_mcps) - set(chosen.MCPS)):
-        raise FactoryError(f"{name!r} has no {', '.join(sorted(unknown))} for worker_mcps")
+    # A run can pick a platform that has none of them, and goes on without.
+    known = {mcp for each in PLATFORMS.values() for mcp in each.MCPS}
+    if kind == "worker" and (unknown := set(SETTINGS.agents.worker_mcps) - known):
+        raise FactoryError(f"worker_mcps has {', '.join(sorted(unknown))}, which no platform knows")
     return chosen, model or chosen.MODELS[0]
 
 
