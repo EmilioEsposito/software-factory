@@ -47,6 +47,7 @@ its reason. [test_parity.py](../../../tests/test_parity.py) compares what the pr
 | **Sign-in tests in a browser** | Can work | Fail if they need a certificate of their own, because its list of trusted ones cannot be changed | OpenAI's container |
 | **Keys for tests** | The real key goes only into a header | OpenAI does not say if it also goes into the body of a request | OpenAI has no setting for it |
 | **Spending limit** | Anthropic stops the agent there | It can cost more, because OpenAI's count can lag behind | OpenAI calls it "best effort" |
+| **Container after the end** | Anthropic counts only the time in which the agent works | OpenAI stops it after 20 minutes without work, which can cost up to 12 cents | OpenAI can stop it sooner only by deleting the session |
 | **Later look** at a session | In [Anthropic's console](https://platform.claude.com), with a link in the run | In [OpenAI's logs](https://platform.openai.com/logs?api=agents) for 30 days, with a link in the run. Not if the run was cancelled or broke off | OpenAI keeps a session for 30 days at most |
 
 ### The reviewer on `claude-gha`
@@ -66,7 +67,6 @@ the same reason, this reviewer can do less than the other two:
 ### Not tried yet
 
 - The worker's look at its own screenshots on Claude, in a real task. It worked in a small test.
-- What a session on Codex costs after its end, until OpenAI stops its container.
 - Handing over the work of a worker that was stopped early, on Codex.
 - An agent that the worker on Claude defines itself, in a real task. It worked in a small test.
 - Tests that need Postgres, on Codex.

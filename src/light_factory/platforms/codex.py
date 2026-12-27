@@ -578,8 +578,8 @@ class Agent:
     def close(self) -> None:
         """Delete the token and the copy of the repository. The owner can still open the session.
 
-        OpenAI stops the container of a session that is idle. One that could still be at work has to go,
-        because it costs money.
+        OpenAI stops the container after 20 minutes without work, and offers no way to stop it sooner
+        and keep the session. A session that could still be at work has to go, because it costs money.
         """
         self.temporary.cleanup()
         agents, keep = self.client.beta.agents, False
