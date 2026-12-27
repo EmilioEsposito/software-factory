@@ -30,6 +30,19 @@ Only the owner's `retry` counts, because the text becomes the agents' instructio
 repository anybody can comment. It has to be the first word. Everybody who can see the repository can read
 what you write.
 
+## Why the run does not fail
+
+A run of the factory belongs to the newest commit on `main`, although it says nothing about that commit.
+Some platforms deploy a commit only once all its runs have passed. Railway does with "Wait for CI", and one
+failed run is enough to skip the deploy. So a run that stopped and told you why counts as passed, and GitHub
+shows it in green. Its summary says "Stopped" and why.
+
+A run still fails if the issue could not be opened, or if something broke before the agents or the update had
+their turn. It also fails if somebody changed the plan of an update on its way, because then a deploy should
+wait.
+
+A deploy still waits until the runs on its commit are over, and Railway skips it after two hours.
+
 ## Getting it on your phone
 
 The app sends a push only for some events, and you choose them: **Profile, Settings, Notifications** (on

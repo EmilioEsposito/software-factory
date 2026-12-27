@@ -7,7 +7,7 @@
   3. The reviewer comments on the lines, then approves the change or asks for fixes.
 
 A problem in step 2 or 3 goes back to the worker, twice at most. In the end this program merges the
-change, or asks the owner on the pull request. Without a pull request, the run fails and opens an
+change, or asks the owner on the pull request. Without a pull request, it fails and the run opens an
 issue, unless the task offers to end with `Nothing to do:` or was a list of errors from production
 (../shared/triage.py), which the worker decides about one by one. docs/factory_agent.md has the picture.
 

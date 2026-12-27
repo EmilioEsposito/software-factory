@@ -203,7 +203,11 @@ def test_the_job_that_holds_the_keys():
         "OP_SERVICE_ACCOUNT_TOKEN",
     }
     assert needed | apps | keys == set(task["env"])
-    assert failed["if"] == "${{ failure() }}"
+    # A task that stopped must not fail the run, because that can stop a deploy. The issue must come
+    # all the same. Any other step still fails the run, above all the one that opens the issue.
+    assert [step for step in job["steps"] if "continue-on-error" in step] == [task]
+    assert task["continue-on-error"] == "true" and task["id"] == "task"
+    assert failed["if"] == "${{ failure() || steps.task.outcome == 'failure' }}"
     assert failed["run"] == "python ../factory/src/light_factory/report_failure.py"
     assert failed["env"]["TASK"] == "${{ inputs.task }}", "for a retry"
     assert failed["env"]["MODEL"] == task["env"]["MODEL"] == "${{ inputs.model }}"
