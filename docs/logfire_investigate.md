@@ -82,8 +82,8 @@ git fetch origin refs/pull/<number>/head
 git show <commit> | git apply --reverse
 ```
 
-**The agent can start copies of itself** to look into several errors at once, and decides itself if that
-helps. [What a copy can do](factory_agent.md#copies-of-the-worker) has the limits.
+**The agent can start subagents** to look into several errors at once, and decides itself if that
+helps. [What a subagent can do](factory_agent.md#subagents-of-the-worker) has the limits.
 
 ### What stays in code
 

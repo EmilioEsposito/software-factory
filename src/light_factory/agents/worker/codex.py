@@ -19,4 +19,6 @@ GITHUB_TOOLS = {
     ),
 }
 
-SUBAGENTS = True  # They count towards the cost of its session.
+# It can start subagents, which count towards the cost of its session. OpenAI has only this one switch.
+# They get no function, so none of them can use the two above.
+SUBAGENTS = True

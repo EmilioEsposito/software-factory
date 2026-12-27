@@ -181,18 +181,27 @@ used it and how often it got no answer, and the worker names the library in the 
 what it wrote. After about ten pull requests, compare the review rounds in [the scorecard](scorecard.md)
 with those before. Turn it off if the worker hardly used it or never named a library.
 
-## Copies of the worker
+## Subagents of the worker
 
-The worker can start copies of itself, for example to look into several errors side by side, and decides
-on its own when that helps. The reviewer cannot.
+The worker can start other agents, for example to look into several errors side by side, and decides
+on its own when that helps. The reviewer cannot on any platform, because a review is one judgment about
+one change.
 
-- A copy has the worker's instructions, tools, container and network, and nothing more. The worker cannot
-  make up another kind of agent, or start a workflow with many of them.
-- All copies share the limit of the task. Anthropic counts them into the cost of the session, which is
-  what the log shows.
+| | On `claude` | On `codex` |
+| --- | --- | --- |
+| What it can start | Copies of itself, and agents that it defines, with a name and instructions of their own | Subagents that get a task from it |
+| Their tools | [The same as the worker's](https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration), with the same ones turned off | [The same commands, documentation and web setting](https://developers.openai.com/api/docs/guides/agents-api/multi-agent), but not the two GitHub tools |
+| Their model | The worker's | The worker can choose another one |
+| Setting | `SUBAGENTS` in [claude.py](../src/light_factory/agents/worker/claude.py) | `SUBAGENTS` in [codex.py](../src/light_factory/agents/worker/codex.py), which only turns them on or off |
+
+- **No subagent can do more than the worker.** They share its container, network and keys. The worker
+  chooses only the instructions of an agent that it defines, not its tools.
+- **An agent that it defines does not have the worker's instructions,** only what the worker writes. So the
+  worker is told to pass on the most important ones. What really
+  [holds back a tricked agent](#when-an-agent-is-wrong-or-gets-tricked) does not depend on instructions.
+- They all share the limit of the task and count into the cost of the session, which is what the log shows.
 - They also share the files, so the worker is told to let them only read and report.
-
-`SUBAGENTS` in [the worker's file for each platform](../src/light_factory/agents) has the setting.
+- On Claude, the worker cannot start a workflow, which could have very many agents.
 
 ## What waits for the owner
 

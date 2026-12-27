@@ -2058,14 +2058,16 @@ def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, error
     assert errors[0][0].entries["`a`"]["pull"] == 8
 
 
-def test_only_the_worker_can_start_copies_of_itself(cloud, hub, agree):
+def test_only_the_worker_can_start_subagents(cloud, hub, agree):
     assert agent_task.main() == 0
-    copies = {agent["name"]: agent["multiagent"] for agent in cloud.saved["agents"]}
-    assert copies["software-factory-reviewer"] is None
-    given = copies["software-factory"]
-    # An agent that it makes up itself, or a workflow, could have other rules or be very many.
-    assert given["subagents"]["inline_agents"] == given["workflows"] == {"type": "disabled"}
-    assert given["subagents"]["predefined_agents"] == [{"type": "self"}]
+    given = {agent["name"]: agent["multiagent"] for agent in cloud.saved["agents"]}
+    assert given["software-factory-reviewer"] is None
+    worker = given["software-factory"]
+    # Both kinds get the worker's own tools. Another saved agent would bring its own.
+    assert worker["subagents"]["inline_agents"] == {"type": "enabled"}
+    assert worker["subagents"]["predefined_agents"] == [{"type": "self"}]
+    # A workflow could have very many agents.
+    assert worker["workflows"] == worker["advisor"] == {"type": "disabled"}
 
 
 def test_a_copy_that_reports_wakes_the_worker_again(cloud, hub, monkeypatch):

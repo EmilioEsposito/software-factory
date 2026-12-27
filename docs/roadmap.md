@@ -78,7 +78,7 @@ that tests and AI reviewers check, because a person who approves everything only
 - **Work from strangers' issues or comments.** Their text would steer an agent that can push code.
 - **A dashboard.** The scorecard should come to the owner instead.
 - **Agents that manage other agents,** such as a planner or a manager. One that works and one that
-  reviews is enough for making changes. The worker can start copies of itself, but it stays in charge. The explorer above would only find work.
+  reviews is enough for making changes. The worker can start subagents, but it stays in charge. The explorer above would only find work.
 - **Workers that act as the owner on GitHub.** The owner's account is exempt from the rules that hold
   the bots back.
 - **Keys set up without the owner's laptop.** Its passkey prompts prove that the owner approved.
