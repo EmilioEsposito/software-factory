@@ -21,13 +21,11 @@ from test_factory_agent import (  # noqa: F401 - the fixtures
     why_it_failed,
 )
 
-import claude
-import claude_gha
 import factory_agent
-import github
-import lockfiles
-import packages
-from settings import SETTINGS, FactoryError
+from helpers import github, packages
+from helpers.settings import SETTINGS, FactoryError
+from platforms import claude, claude_gha
+from rules import lockfiles
 
 FINE = {"event": "APPROVE", "body": "I read it.", "comments": []}
 # Writes down what it got, keeps what it could read, and answers.

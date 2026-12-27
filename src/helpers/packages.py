@@ -15,8 +15,8 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-import lockfiles
-from settings import FactoryError
+from helpers.settings import FactoryError
+from rules import lockfiles
 
 MAX_FILE = 2_000_000  # bytes of one file; larger ones are not code that anybody reads
 MAX_RELEASE = 100_000_000  # bytes of one release, unpacked

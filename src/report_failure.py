@@ -7,9 +7,7 @@ first line. So nothing here may need the settings.
 
 import os
 
-import github
-import needs_help
-import settings
+from helpers import github, needs_help, settings
 
 
 def main() -> None:

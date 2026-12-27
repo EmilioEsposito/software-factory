@@ -5,9 +5,9 @@ import re
 
 import pytest
 
-import github
 import risk
-from settings import FactoryError
+from helpers import github
+from helpers.settings import FactoryError
 
 RATING = {
     **{

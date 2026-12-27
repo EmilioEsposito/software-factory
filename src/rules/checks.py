@@ -15,9 +15,9 @@ import textwrap
 import tomllib
 from collections import defaultdict
 
-import github
-import lockfiles
-from settings import SETTINGS, FactoryError
+from helpers import github
+from helpers.settings import SETTINGS, FactoryError
+from rules import lockfiles
 
 # These steer CI, other coding agents or Git, so a small edit can matter more than it looks. A
 # .gitattributes file, for example, can keep other files out of the diff.

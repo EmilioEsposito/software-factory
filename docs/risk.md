@@ -6,7 +6,7 @@ compared with what happened. "Low risk" is then a line that the data shows, not 
 wrote.
 
 **Nothing merges because of this.** No workflow runs it. What waits for the owner stays in
-`CODEOWNERS`, [checks.py](../src/checks.py) and `FACTORY_AGENT_MERGES`.
+`CODEOWNERS`, [checks.py](../src/rules/checks.py) and `FACTORY_AGENT_MERGES`.
 
 ```mermaid
 flowchart LR
@@ -80,7 +80,7 @@ often the first got the higher chance. All of them would be perfect, and half is
 
 ## How the criteria learn
 
-The criteria are in [risk.md](../src/prompts/risk.md), and the last part of it is a list of lessons.
+The criteria are in [the rater's prompt](../src/agents/risk_rater/prompt.md), and the last part of it is a list of lessons.
 
 1. Take the guesses that were most wrong: a low chance with trouble, or a high one that turned out fine.
 2. Ask what the AI could have seen in the change itself. If it could not have known, there is no lesson.

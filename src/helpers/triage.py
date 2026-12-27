@@ -12,7 +12,7 @@ import re
 import textwrap
 from datetime import UTC, datetime, timedelta
 
-import github
+from helpers import github
 
 ISSUE = "Errors from production"
 TASK = "Fix errors from production"  # how the title of each such task starts

@@ -77,34 +77,50 @@ in its workflows.
 
 ## What is where
 
+Start with [the agents](src/agents). That folder has what each one is told and may use, on Claude and on
+Codex. Anthropic's console shows a copy, which each run overwrites.
+
+```text
+src
+├── dependency_factory.py     factory-dependencies: picks, makes and merges the routine updates
+├── factory_agent.py          factory-agent: takes one task from its first message to the merge
+├── issue_task.py             factory-issues: gives an issue to the agent, if the owner wrote it
+├── logfire_investigate.py    factory-errors: finds the errors for the agent
+│
+├── attach_screenshots.py     the last steps of factory-agent
+├── report_failure.py
+├── lessons.py                the weekly jobs
+├── risk.py
+├── scorecard.py
+│
+├── agents                    what each agent is told and may use
+│   ├── worker                its prompt, and a file for each platform
+│   ├── reviewer
+│   └── risk_rater
+├── platforms                 how Claude, Codex and claude-gha run an agent
+├── rules                     what may land, and what waits for the owner
+└── helpers                   what the programs share
+```
+
+**Every file directly in `src` is a program.** The first four are the ones of the four workflows. The folders
+have what the programs use:
+
 | Folder | What is in it |
 | --- | --- |
-| [src](src) | The programs, one for each part, and the prompts of the two agents |
+| [agents](src/agents) | [An overview](src/agents/README.md), the prompts, and each agent's tools and subagents on each platform |
+| [platforms](src/platforms) | [claude.py](src/platforms/claude.py) for Claude Managed Agents, [codex.py](src/platforms/codex.py), [claude_gha.py](src/platforms/claude_gha.py) for Claude Code in the job itself, and [common.py](src/platforms/common.py) with what they share |
+| [rules](src/rules) | [checks.py](src/rules/checks.py) decides what an agent may change. [lockfiles.py](src/rules/lockfiles.py) checks each package against npm or PyPI |
+| [helpers](src/helpers) | GitHub, the bots, the settings, the issues for the owner, screenshots, packages, and the keys from 1Password |
+
+Around the code:
+
+| Folder | What is in it |
+| --- | --- |
 | [.github/workflows](.github/workflows) | The jobs of each part, with what each job may do |
 | [example](example) | What a repository adds. The tests run in there |
 | [.claude/skills](.claude/skills) | What a coding agent does [every week](docs/setup.md#7-schedule-the-weekly-skills): learn from the owner's comments, and report. Codex finds them too |
-| [docs](docs) | The setup, a guide for each part, and the [roadmap](docs/roadmap.md) |
+| [docs](docs) | The setup, a guide for each part, [how well it does](docs/scorecard.md), and the [roadmap](docs/roadmap.md) |
 | [tests](tests) | They need no network and no keys |
-
-| File in `src` | What it does |
-| --- | --- |
-| [dependency_factory.py](src/dependency_factory.py) | Picks the routine updates, makes them and merges them |
-| [factory_agent.py](src/factory_agent.py) | Takes one task from its first message to the merge |
-| [report_failure.py](src/report_failure.py) | Tells the owner when a task stopped, also because of a mistake in the settings |
-| [issue_task.py](src/issue_task.py) | Gives an issue to the agent, if the owner wrote it |
-| [logfire_investigate.py](src/logfire_investigate.py) | Finds the errors for the agent |
-| [triage.py](src/triage.py) | Keeps what the agents decided about each error, in an issue |
-| [checks.py](src/checks.py) | Decides what an agent may change, and what waits for the owner |
-| [lockfiles.py](src/lockfiles.py) | Reads the lockfiles and checks each package against npm or PyPI |
-| [agents.py](src/agents.py), [claude.py](src/claude.py), [codex.py](src/codex.py), [claude_gha.py](src/claude_gha.py) | What an agent is on any platform, on Claude Managed Agents, on Codex, and with Claude Code in the job itself |
-| [packages.py](src/packages.py) | Unpacks packages for a reviewer that has no commands |
-| [screenshots.py](src/screenshots.py) | Puts [what the worker saw before and after](docs/factory_agent.md#screenshots) into the pull request |
-| [attach_screenshots.py](src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
-| [scorecard.py](src/scorecard.py) | Shows [how well the factory does](docs/scorecard.md), from what GitHub already has |
-| [lessons.py](src/lessons.py) | Lists what the owner said that is [not a lesson yet](docs/lessons.md) |
-| [risk.py](src/risk.py) | Compares an AI's [risk ratings](docs/risk.md) with what happened, to learn which changes could merge alone |
-| [read_keys.py](src/read_keys.py) | Reads the keys for the worker's tests from 1Password |
-| [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
 
 ## Working on it
 

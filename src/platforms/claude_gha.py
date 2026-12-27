@@ -19,15 +19,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import github
-import lockfiles
-import packages
-from agents import DONE, Bot, instructions
-from settings import FactoryError
+from agents.reviewer import claude_gha as reviewer
+from helpers import github, packages
+from helpers.bots import Bot
+from helpers.settings import FactoryError
+from platforms.common import DONE, addition, instructions
+from rules import lockfiles
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOKEN = ""  # The program moves it here from the environment, so no other command can see it.
-EFFORT = "medium"
 MAX_MINUTES = 50
 MAX_RELEASES = 40  # how many versions of packages the reviewer gets to read
 
@@ -83,13 +83,13 @@ def command(cents: int, system: Path, model: str) -> list[str]:
         # Takes away commands and the web, keeps the file tools inside the folder where it starts,
         # and ignores the settings, hooks and servers that a repository brings along.
         "--restricted",
-        *("--tools", "Read,Grep,Glob"),
+        *("--tools", ",".join(reviewer.TOOLS)),
         *("--permission-mode", "dontAsk"),  # refuse what would need a person
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
         *("--model", model),
-        *("--effort", EFFORT),
+        *("--effort", reviewer.EFFORT),
         *("--max-budget-usd", f"{cents / 100:.2f}"),
         *("--system-prompt-file", str(system)),
         *("--output-format", "json"),
@@ -145,9 +145,10 @@ class Agent:
         work.mkdir()
         home.mkdir()
         self.prepare(work, base, top / "copy.git")
-        here = Path(__file__).with_name("prompts") / "reviewer-claude-gha.md"
         system = top / "system.md"
-        system.write_text(f"{instructions(self.kind, self.bot.repo)}\n{here.read_text()}")
+        system.write_text(
+            instructions(self.kind, self.bot.repo) + addition(self.kind, "claude_gha")
+        )
         (top / "text.md").write_text(self.text)
         with (
             (top / "text.md").open() as text,

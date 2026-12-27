@@ -28,22 +28,24 @@ The worker then says why, and the run ends without a pull request.
 | File | What it does |
 | --- | --- |
 | [factory_agent.py](../src/factory_agent.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
-| [checks.py](../src/checks.py) | Holds the rules for a change |
-| [agents.py](../src/agents.py) | Puts an agent's instructions together, and gives it its bot |
-| [claude.py](../src/claude.py) | Runs an agent on Claude: its model, its tools, what it can reach, and what it may cost |
-| [screenshots.py](../src/screenshots.py) | Puts the worker's screenshots into the pull request |
+| [agents](../src/agents) | What each agent is told and may use, on each platform. `worker.md` and `reviewer.md` of the repository are added to the prompts |
+| [checks.py](../src/rules/checks.py) | Holds the rules for a change |
+| [platforms/claude.py](../src/platforms/claude.py) | Runs an agent on Claude, and stops it at its limit |
+| [platforms/codex.py](../src/platforms/codex.py) | The same on Codex. It also pushes what a worker there wrote |
+| [platforms/claude_gha.py](../src/platforms/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
+| [platforms/common.py](../src/platforms/common.py) | Puts an agent's instructions together, and gets its keys |
+| [bots.py](../src/helpers/bots.py) | Signs in as the two bots |
+| [packages.py](../src/helpers/packages.py) | Unpacks the changed packages for the reviewer on `claude-gha`, without running them |
+| [screenshots.py](../src/helpers/screenshots.py) | Puts the worker's screenshots into the pull request |
 | [attach_screenshots.py](../src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
-| [codex.py](../src/codex.py) | The same on Codex. It also pushes what a worker there wrote |
-| [claude_gha.py](../src/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
-| [packages.py](../src/packages.py) | Unpacks the changed packages for that reviewer, without running them |
-| [prompts](../src/prompts) | Tell each agent what to do. `worker.md` and `reviewer.md` of the repository are added to them |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
 it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
 
 The settings of a repository name a platform for each agent, and [a model](setup.md#models) if it is
 not the usual one. The platform is `claude` or `codex`, and the reviewer can also run on `claude-gha`. The rest of the code does not depend on it, so another one needs only a file like
-`claude.py`, with what `Platform` in [agents.py](../src/agents.py) lists.
+`platforms/claude.py`, with what `Platform` in [common.py](../src/platforms/common.py) lists, and one for each
+agent in [agents](../src/agents).
 
 ### What is different on Codex
 
@@ -117,8 +119,8 @@ gets a stand-in.
 ## Screenshots
 
 When people can see a change, the worker saves pictures of it before and after, on a phone and on a
-desktop, or a short video if something moves. [Its prompt](../src/prompts/worker.md) says how. The
-platform hands those files over, and [screenshots.py](../src/screenshots.py) stores them in the
+desktop, or a short video if something moves. [Its prompt](../src/agents/worker/prompt.md) says how. The
+platform hands those files over, and [screenshots.py](../src/helpers/screenshots.py) stores them in the
 repository as the worker's bot and adds them to the text of the pull request. After a fix, new ones
 replace the old.
 
@@ -190,17 +192,17 @@ on its own when that helps. The reviewer cannot.
   what the log shows.
 - They also share the files, so the worker is told to let them only read and report.
 
-`COPIES` in [claude.py](../src/claude.py) has the setting.
+`SUBAGENTS` in [the worker's file for each platform](../src/agents) has the setting.
 
 ## What waits for the owner
 
 | What | Where to change it |
 | --- | --- |
 | Every file, except the ones that list versions, such as `package.json` and the lockfiles | `.github/CODEOWNERS` of the repository |
-| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](../src/checks.py), `settings` |
+| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](../src/rules/checks.py), `settings` |
 | Packages such as those that handle sign-in, payments or messages | `owner_packages` in [the settings](setup.md#settings) |
-| Packages that are new in the repository, that lose something they need, or whose new version is only used by an app that the tests do not cover | [checks.py](../src/checks.py), `check_lockfile` |
-| What the reviewer wants a person to decide | [Its prompt](../src/prompts/reviewer.md) |
+| Packages that are new in the repository, that lose something they need, or whose new version is only used by an app that the tests do not cover | [checks.py](../src/rules/checks.py), `check_lockfile` |
+| What the reviewer wants a person to decide | [Its prompt](../src/agents/reviewer/prompt.md) |
 | Everything, until the repository variable `FACTORY_AGENT_MERGES` is `true` | `gh variable set FACTORY_AGENT_MERGES --body true` |
 
 The pull request then asks for the owner's review. The comment starts with whether the change is ready,
@@ -256,7 +258,7 @@ Until then it is a draft, which nobody can merge. Then the owner decides, becaus
 An upgrade always gets a pull request of its own, and the workflows start no other while it is open:
 both would change the same lockfiles.
 
-When five are open (`MAX_PULLS` in [github.py](../src/github.py)), the workflows start nothing new.
+When five are open (`MAX_PULLS` in [github.py](../src/helpers/github.py)), the workflows start nothing new.
 If errors from production wait for that, [an issue](needs_help.md) says so once. An upgrade needs none,
 because its alert stays open on GitHub.
 
@@ -346,7 +348,7 @@ agents which go in circles are stopped.
 - **When something breaks** and there is no pull request to say so, or when an error has to wait,
   [an issue "Factory needs help: …"](needs_help.md) has the reason, and says how to answer.
 - **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or
-  [the prompts](../src/prompts) for all repositories. Then run a task to see what they do with it.
+  [the prompts](../src/agents) for all repositories. Then run a task to see what they do with it.
   The next run updates Anthropic's copy.
 
 Anthropic keeps the history of a session until you delete it in the Console.

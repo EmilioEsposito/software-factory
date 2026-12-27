@@ -16,9 +16,9 @@ from test_factory_agent import (  # noqa: F401 - the fixtures
 )
 
 import factory_agent
-import screenshots
-from screenshots import File, Screenshots
-from settings import FactoryError
+from helpers import screenshots
+from helpers.screenshots import File, Screenshots
+from helpers.settings import FactoryError
 
 PNG = b"\x89PNG\r\n\x1a\n"
 WHEN = ("before", "after")

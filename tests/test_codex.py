@@ -33,11 +33,10 @@ from test_factory_agent import (  # noqa: F401 - the fixtures
 )
 from typing_extensions import is_typeddict
 
-import claude
-import codex
 import factory_agent
-import screenshots
-from settings import SETTINGS, FactoryError
+from helpers import screenshots
+from helpers.settings import SETTINGS, FactoryError
+from platforms import claude, codex
 
 SHAPES = {  # what OpenAI's own package says about each body
     "/agents/sessions": session_create_params.SessionCreateParamsNonStreaming,

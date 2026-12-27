@@ -31,18 +31,13 @@ from test_dependency_factory import (
     wired,
 )
 
-import agents
-import checks
-import claude
 import dependency_factory
 import factory_agent
-import github
-import lockfiles
-import needs_help
-import read_keys
 import scorecard
-import triage
-from settings import FOLDER, SETTINGS, FactoryError, Hold
+from helpers import bots, github, needs_help, read_keys, triage
+from helpers.settings import FOLDER, SETTINGS, FactoryError, Hold
+from platforms import claude, common
+from rules import checks, lockfiles
 
 TITLE, TASK = "Upgrade `webby` to 2.0.0", "Move it, and change the code."
 OFFER = "Find the cause. If it is fixed already, start your last message with `Nothing to do:`."
@@ -213,14 +208,14 @@ def cloud(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_port}"
-    urlopen = agents.urllib.request.urlopen
+    urlopen = bots.urllib.request.urlopen
 
     def open_here(request, **options):
         request.full_url = request.full_url.replace("https://api.github.com", address)
         return urlopen(request, **options)
 
-    monkeypatch.setattr(agents.urllib.request, "urlopen", open_here)
-    monkeypatch.setattr(agents.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(bots.urllib.request, "urlopen", open_here)
+    monkeypatch.setattr(bots.time, "sleep", lambda seconds: None)
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HTTP_PROXY", "http_proxy"):
         monkeypatch.delenv(name, raising=False)
     pem = (Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
@@ -591,7 +586,7 @@ def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
         assert repository == {**place, "checkout": {"type": "commit", "sha": hub.start}}
 
     vaults = [cloud.sent(f"/v1/vaults/vault_{n}/credentials")[0]["auth"] for n in (1, 2)]
-    assert {auth["mcp_server_url"] for auth in vaults} == {claude.GITHUB_TOOLS["url"]}
+    assert {auth["mcp_server_url"] for auth in vaults} == {claude.GITHUB["url"]}
     here = {"repositories": ["repo"]}
     assert [cloud.tokens[token] for token in for_git] == [
         {**here, "permissions": {"contents": "write"}},
@@ -925,6 +920,12 @@ def test_a_mistake_in_our_code_is_reported_with_its_place(cloud, hub, agree, mon
     monkeypatch.setattr(factory_agent, "check_change", lambda *_: {}["manifest"])
     assert factory_agent.main() == 1
     assert re.fullmatch(r"KeyError at factory_agent\.py:\d+: 'manifest'", why_it_failed())
+
+
+def test_a_mistake_in_a_folder_is_reported_with_its_place(cloud, hub, agree, monkeypatch):
+    monkeypatch.setattr(claude, "definition", lambda *_: claude.toolset("a", None))
+    assert factory_agent.main() == 1
+    assert re.match(r"AttributeError at claude\.py:\d+: ", why_it_failed())
 
 
 @pytest.mark.parametrize("stop", ["budget_reached", "refusal", "retries_exhausted", "terminated"])
@@ -1354,7 +1355,7 @@ def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch, hub, cl
     bot = SimpleNamespace(repo="owner/repo")
     factory_agent.Task("title", "text", bot, bot)
     assert asked == [[]]
-    assert "Context7" not in agents.instructions("worker", "owner/repo")
+    assert "Context7" not in common.instructions("worker", "owner/repo")
 
 
 def test_the_log_says_how_often_documentation_was_looked_up(monkeypatch):
@@ -1388,7 +1389,7 @@ def one_password(monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "worker_keys", CLERK)
     monkeypatch.setenv("OP_SERVICE_ACCOUNT_TOKEN", "ops_token")
     result = SimpleNamespace(returncode=0, stdout='{"CLERK_SECRET_KEY": "sk_test_1"}', stderr="")
-    started, real = [], agents.subprocess.run
+    started, real = [], common.subprocess.run
 
     def run(command, **options):
         if command[0] != "uv":
@@ -1396,7 +1397,7 @@ def one_password(monkeypatch):
         started.append((command, options["env"]))
         return result
 
-    monkeypatch.setattr(agents.subprocess, "run", run)
+    monkeypatch.setattr(common.subprocess, "run", run)
     result.started = started
     return result
 
@@ -1429,7 +1430,7 @@ def test_only_the_worker_reaches_the_host_of_a_key(cloud, hub, agree, one_passwo
     assert "api.clerk.com" not in hosts["software-factory"]
     used = [session["environment_id"] for session in cloud.sent("/v1/sessions")]
     assert used == [saved[f"software-factory{name}"]["id"] for name in ("-worker", "")]
-    worker, reviewer = (agents.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
+    worker, reviewer = (common.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
     assert "`CLERK_SECRET_KEY`" in worker and "nodejs.org and api.clerk.com" in worker
     assert "CLERK" not in reviewer and "api.clerk.com" not in reviewer
 
@@ -1437,7 +1438,7 @@ def test_only_the_worker_reaches_the_host_of_a_key(cloud, hub, agree, one_passwo
 def test_the_program_that_reads_1password_gets_nothing_else(cloud, hub, agree, one_password):
     assert factory_agent.main() == 0
     ((command, env),) = one_password.started
-    assert command[-2:] == [str(Path(agents.__file__).with_name("read_keys.py")), *CLERK]
+    assert command[-2:] == [read_keys.__file__, *CLERK]
     assert "--locked" in command and "ops_token" not in command
     assert env.pop("OP_SERVICE_ACCOUNT_TOKEN") == "ops_token"
     assert env.keys() <= {"PATH", "HOME", "SSL_CERT_FILE"}
@@ -1448,7 +1449,7 @@ def test_without_keys_nothing_asks_1password(cloud, hub, agree, one_password, mo
     assert factory_agent.main() == 0
     assert one_password.started == []
     assert [item["name"] for item in cloud.saved["environments"]] == ["software-factory"]
-    assert "stand-in" not in agents.instructions("worker", "owner/repo")
+    assert "stand-in" not in common.instructions("worker", "owner/repo")
 
 
 @pytest.mark.parametrize(
@@ -1570,7 +1571,7 @@ def test_an_agent_that_takes_too_long_is_stopped(cloud, hub, agree, monkeypatch)
 
 
 def test_the_agents_are_told_what_the_program_expects():
-    worker, reviewer = (agents.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
+    worker, reviewer = (common.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
     assert all(f"`{name}`" in worker.lower() for name in checks.STEERING)
     assert f"less than {lockfiles.MIN_AGE_DAYS} days old" in worker
     assert "binary file" in worker and "a new `link:`" in worker and "does not show" in worker
@@ -1582,7 +1583,7 @@ def test_the_agents_are_told_what_the_program_expects():
 
 def test_the_agents_know_the_repository():
     """The file for each agent says what it cannot know from here: how to set up, and what is tested."""
-    worker, reviewer = (agents.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
+    worker, reviewer = (common.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
     assert "{{" not in worker + reviewer
     for kind, text in {"worker": worker, "reviewer": reviewer}.items():
         assert "It is in `/workspace/repo`" in text or "**`/workspace/repo`:**" in text
@@ -1604,7 +1605,7 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
             hub.submits("APPROVED")(text)
 
         def finish(self):
-            return agents.DONE
+            return common.DONE
 
         def cents(self):
             return 7

@@ -20,10 +20,10 @@ from collections import Counter
 from itertools import product
 from pathlib import Path
 
-import github
-from settings import FactoryError
+from helpers import github
+from helpers.settings import FactoryError
 
-CRITERIA = Path(__file__).with_name("prompts") / "risk.md"
+CRITERIA = Path(__file__).with_name("agents") / "risk_rater/prompt.md"
 FIELDS = {
     **{"type": str, "evidence": list, "failure": str, "noticed": str, "undo": str},
     **{"unproven": str, "decision": str, "harm": int, "chance": int},

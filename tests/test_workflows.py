@@ -9,14 +9,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-import claude_gha
 import dependency_factory
 import factory_agent
-import github
 import issue_task
-import lockfiles
-import needs_help
-from settings import SETTINGS
+from helpers import github, needs_help
+from helpers.settings import SETTINGS
+from platforms import claude_gha
+from rules import lockfiles
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(factory_agent.__file__).parent
@@ -103,6 +102,20 @@ def test_a_program_starts_without_any_package(lane):
     subprocess.run([sys.executable, "-S", "-c", start], check=True)
 
 
+def test_only_programs_are_directly_in_the_source():
+    """The README promises it, so that the key files are easy to see."""
+    for path in SOURCE.glob("*.py"):
+        assert '\nif __name__ == "__main__":' in path.read_text(), path.name
+
+
+def test_every_link_to_a_file_here_works():
+    top = SOURCE.parent
+    pages = [*top.glob("*.md"), *(top / "docs").glob("*.md"), *(top / "src").rglob("README.md")]
+    for page in [*pages, *(top / ".claude").rglob("*.md")]:
+        for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", page.read_text()):
+            assert (page.parent / link).exists(), f"{page.name}: {link}"
+
+
 def test_every_action_is_one_exact_commit():
     pins = {}
     for path in WORKFLOWS.glob("*.yml"):
@@ -168,7 +181,8 @@ def test_the_job_that_holds_the_keys():
     python = '"$GITHUB_WORKSPACE/factory/.venv/bin/python"'
     assert task["run"] == f"{python} ../factory/src/factory_agent.py"
     code = "".join(
-        (SOURCE / name).read_text() for name in ("factory_agent.py", "claude.py", "codex.py")
+        (SOURCE / name).read_text()
+        for name in ("factory_agent.py", "platforms/claude.py", "platforms/codex.py")
     )
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
