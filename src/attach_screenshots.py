@@ -18,8 +18,8 @@ import re
 import tempfile
 import urllib.parse
 
-import github
-from settings import FactoryError
+from helpers import github
+from helpers.settings import FactoryError
 
 TYPES = {"jpg": "image/jpeg", "mp4": "video/mp4", "webm": "video/webm"}
 ATTACHMENT = re.compile(r"https://github\.com/user-attachments/assets/[\w-]+")

@@ -17,8 +17,8 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import github
-from settings import SETTINGS, FactoryError
+from helpers import github
+from helpers.settings import SETTINGS, FactoryError
 
 # Each uv.lock, and the pyproject.toml beside it
 UV_PROJECTS = {

@@ -26,7 +26,7 @@ Copy [example/.github](../example/.github) and change each file:
   factory looks up its earlier runs by them, and the policies below name two of them. The `name` at the
   top of a file is only what GitHub shows.
 - **`settings.toml`**: see [below](#settings).
-- **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/prompts). The
+- **`worker.md` and `reviewer.md`**: these become a part of [the prompts](../src/agents). The
   worker needs the commands that prepare its container and run the tests. The reviewer needs to know
   what the tests covered.
 - **`container.sh`**: it prepares [the worker's container](#the-workers-container), so that the worker can run

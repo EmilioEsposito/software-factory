@@ -14,9 +14,7 @@ import os
 import re
 import urllib.parse
 
-import github
-import settings
-import triage
+from helpers import github, settings, triage
 
 START = "Factory needs help: "  # how the title of each such issue starts
 UPDATES = "Update dependencies"

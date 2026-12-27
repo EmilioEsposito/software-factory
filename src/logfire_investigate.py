@@ -18,10 +18,8 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-import github
-import needs_help
-import triage
-from settings import SETTINGS, FactoryError
+from helpers import github, needs_help, triage
+from helpers.settings import SETTINGS, FactoryError
 
 LOGFIRE = "https://logfire-us.pydantic.dev"
 TRACE = f"{LOGFIRE}/{SETTINGS.errors.project}?q=trace_id%3D%27{{}}%27"
@@ -229,7 +227,7 @@ SHOWN = """\
 
 Everything below the line is the text that the agent gets, word for word. It also gets the same standing
 instructions each time, which are not shown here:
-[the factory's](https://github.com/EmilioEsposito/software-factory/tree/main/src/prompts) and
+[the factory's](https://github.com/EmilioEsposito/software-factory/tree/main/src/agents/worker) and
 [this repository's](https://github.com/{repo}/blob/main/.github/software-factory/worker.md).
 
 ---

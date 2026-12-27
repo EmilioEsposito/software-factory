@@ -4,7 +4,7 @@ import pytest
 
 import lessons
 import scorecard
-from settings import SETTINGS, FactoryError
+from helpers.settings import SETTINGS, FactoryError
 
 OWNER, WORKER = {"login": SETTINGS.owner}, {"login": "worker-bot[bot]"}
 AT = "2026-01-05T08:00:00Z"

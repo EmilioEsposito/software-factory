@@ -5,11 +5,9 @@ import re
 
 import pytest
 
-import github
 import issue_task
-import needs_help
-import triage
-from settings import FactoryError
+from helpers import github, needs_help, triage
+from helpers.settings import FactoryError
 
 REPO = "octocat/example"
 TITLE = "Fix the clock"
