@@ -214,6 +214,12 @@ def test_only_the_label_gives_an_issue_to_the_agents():
 
 
 @pytest.mark.parametrize("lane", LANES)
+def test_githubs_list_shows_the_factorys_workflows_together(lane):
+    assert caller(lane)["name"] == SHARED[lane]["name"]
+    assert SHARED[lane]["name"].startswith("factory-")
+
+
+@pytest.mark.parametrize("lane", LANES)
 def test_the_example_calls_each_workflow_correctly(lane):
     """GitHub finds out only when a run starts, and then nothing runs."""
     config, needs = caller(lane), SHARED[lane]["on"]["workflow_call"]

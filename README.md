@@ -27,12 +27,14 @@ your repository
     │   ├── reviewer.md               what those tests cover
     │   └── prepare.sh                what a job needs before it installs packages
     └── workflows
-        ├── attach_screenshots.yml    only for a private repository
-        ├── dependency_factory.yml    when it runs, and with which version of the factory
-        ├── factory_agent.yml
-        ├── issue_task.yml
-        └── logfire_investigate.yml
+        ├── attach_screenshots.yml    "factory-screenshots", only for a private repository
+        ├── dependency_factory.yml    "factory-dependencies"
+        ├── factory_agent.yml         "factory-agent"
+        ├── issue_task.yml            "factory-issues"
+        └── logfire_investigate.yml   "factory-errors"
 ```
+
+The names in quotes are the ones in GitHub's list of workflows, where the prefix keeps them together.
 
 [example](example) has all of these files, and [the setup guide](docs/setup.md) has the steps.
 
