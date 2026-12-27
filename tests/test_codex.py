@@ -461,7 +461,7 @@ def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa:
 
 
 def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, hub, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(screenshots, "upload", lambda name, *rest: f"https://github.com/{name}")
+    monkeypatch.setattr(screenshots, "send", lambda *command: "abc")
     worker.shown = {
         "screenshots/page-before.png": b"\x89PNG\r\n\x1a\n1",
         "screenshots/page-after.png": b"\x89PNG\r\n\x1a\n2",
@@ -470,7 +470,8 @@ def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, 
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
     assert factory_agent.main() == 0
     body = hub.pulls[0]["body"]
-    assert body.startswith("It moves.") and "page-before.png" in body and "page-after.png" in body
+    assert body.startswith("It moves.")
+    assert "abc/page-before.png?raw" in body and "abc/page-after.png?raw" in body
     assert "notes" not in body
     assert "`/workspace/outputs/screenshots`" in worker.created()["agent"]["instructions"]
 

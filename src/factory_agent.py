@@ -336,7 +336,9 @@ class Task:
     def show(self, worker, pull: dict) -> None:
         """Put the worker's screenshots into the pull request. The task goes on without them."""
         try:
-            self.screenshots.add(worker.files(), self.bots["worker"].token)
+            self.screenshots.add(
+                worker.files(), lambda *command: self.on_github("worker", "api", *command)
+            )
             body = self.screenshots.put_into(pull["body"] or "")
             if body != (pull["body"] or ""):
                 path = f"repos/{self.repo}/pulls/{pull['number']}"
