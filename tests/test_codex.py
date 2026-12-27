@@ -406,6 +406,9 @@ class Container(OpenAI):
                 return {"data": listed if made.exists() else [], "has_more": False}
             case "GET", "/artifacts/artifact_1/content":
                 return self.path(codex.OUTPUT).read_bytes()
+        if (method, path) == ("GET", "/agents/environments/environment_1/files"):
+            made = [codex.OUTPUT] if self.path(codex.OUTPUT).exists() else []
+            return {"data": [{"path": name} for name in made], "has_more": False}
         if path == "/agents/environments/environment_1/files":
             self.path(body["path"]).write_bytes(base64.b64decode(body["data"]))
         return found
@@ -537,9 +540,18 @@ def test_a_container_without_those_hooks_changes_only_its_branches(worker, hub, 
 
 
 def test_the_owner_hears_why_nothing_reached_github(worker, hub):  # noqa: F811
+    other = {**OPENS, "arguments": {**OPENS["arguments"], "branch": "factory-agent/other"}}
+    worker.works = [lambda text: worker.commit(UPGRADE) or [other]]
+    assert factory_agent.main() == 1
+    assert "its work did not get to GitHub: nothing arrived for" in why_it_failed()
+    assert f"OpenAI published: {codex.OUTPUT}" in why_it_failed()
+
+
+def test_the_worker_hears_that_its_push_left_nothing(worker, hub):  # noqa: F811
     worker.works = [lambda text: [OPENS]]
     assert factory_agent.main() == 1
-    assert "its work did not get to GitHub: it pushed nothing to" in why_it_failed()
+    (result,) = worker.results
+    assert not result["success"] and "your push did not write" in result["error"]
 
 
 def test_a_broken_file_from_the_worker_stops_the_task(worker, hub):  # noqa: F811

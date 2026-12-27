@@ -59,9 +59,8 @@ checking them out, takes only the branches of the factory, and pushes those as t
 that is stopped early, for example at its limit, leaves nothing on GitHub. Before a fix, the program
 puts what is new on GitHub into the container.
 
-No worker has run on Codex yet. The tests use a stand-in for OpenAI, so they cannot show whether a
-repository's own preparation works in its container, such as installing tools or starting a database.
-Look closely at the first run.
+The program opens no pull request while the container lacks that file. It tells the worker, which can
+push again. If the file is there but does not arrive, the failed run says what OpenAI published.
 
 Cancelling a run skips that deletion. The session then has to be deleted by hand.
 

@@ -45,6 +45,7 @@ echo "You can only push to a branch that starts with factory-agent/" >&2
 exit 1
 """,
     "post-receive": f"""#!/bin/sh
+mkdir -p {Path(OUTPUT).parent}
 git bundle create --quiet {OUTPUT}.new --branches='factory-agent/*' --not main &&
   mv {OUTPUT}.new {OUTPUT}
 """,
@@ -335,6 +336,13 @@ class Agent:
         if not isinstance(fields, dict) or {f: type(v) for f, v in fields.items()} != wanted:
             raise FactoryError(f"it needs exactly these fields: {', '.join(wanted)}")
         if name == "create_pull_request":
+            if not self.has_output():
+                raise FactoryError(
+                    f"your push did not write {OUTPUT}, which is what gets to GitHub. Push to "
+                    f"`origin` and look at what it prints. If the file is still not there, run "
+                    f"`git -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main`. "
+                    "Then call this again"
+                )
             self.to_open = fields
             return "This program opens it when you stop, from what you have pushed by then."
         path = f"pulls/{fields['pull_request']}/comments/{fields['comment']}/replies"
@@ -358,7 +366,7 @@ class Agent:
     def hand_over(self) -> None:
         """Push the worker's commits to GitHub, and open the pull request that it asked for."""
         before, pull, self.to_open = self.tips(), self.to_open, None
-        if bundle := github.wait_for(self.output, minutes=1):
+        if bundle := github.wait_for(self.output, minutes=3 if pull else 1):
             # Only into Git's store, so nothing the agent wrote is on disk where it could run. Git
             # checks each object, and refuses a branch that lost a commit.
             take = ("-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags")
@@ -371,7 +379,9 @@ class Agent:
                 github.as_bot(token, *push)
         if pull:
             if f"refs/heads/{pull['branch']}" not in self.tips():
-                raise FactoryError(f"it pushed nothing to {pull['branch']!r}")
+                raise FactoryError(
+                    f"nothing arrived for {pull['branch']!r}. OpenAI published: {self.published()}"
+                )
             texts = {"title": pull["title"], "head": pull["branch"], "body": pull["body"]}
             self.post("pulls", "-F", "draft=true", base="main", **texts)
 
@@ -389,6 +399,21 @@ class Agent:
                 file.write_bytes(artifacts.content(found.id, session_id=self.id).content)
                 return file
         return None
+
+    def has_output(self) -> bool:
+        """Whether the container has the worker's commits in the folder that OpenAI publishes."""
+        from openai import OpenAIError
+
+        folder, files = str(Path(OUTPUT).parent), self.client.beta.agents.environments.files
+        try:
+            return any(file.path == OUTPUT for file in files.list(self.container, path=folder))
+        except OpenAIError:
+            return True  # it shows when the worker stops
+
+    def published(self) -> str:
+        found = self.client.beta.agents.sessions.artifacts.list(self.id)
+        files = [f"{a.path} ({a.size_bytes} bytes, {a.turn_id})" for a in found]
+        return f"{', '.join(files) or 'nothing'}; its last turn was {self.last_turn}"
 
     def send_news(self) -> str:
         """Put what is new on GitHub into the container, and return how the worker gets it."""
