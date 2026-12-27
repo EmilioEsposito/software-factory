@@ -38,7 +38,7 @@ Then create [the label for issues](issue_task.md#setting-it-up).
 ### Settings
 
 The file needs every name in this table. A missing or an unknown one stops the run.
-When that stops an agent, the issue "Software factory needs help" names the mistake.
+When that stops an agent, [an issue "Factory needs help: …"](needs_help.md) names the mistake.
 
 | Name | What it says |
 | --- | --- |

@@ -5,8 +5,8 @@ gives it to the [factory agent](factory_agent.md). It works from a phone too. Th
 the issue and takes the label off, so adding it again is a new try. It costs what any task costs.
 
 The run ends with a pull request, which closes the issue when it is merged, or names what is left.
-If the agent cannot do it, or you have to decide something first, the issue "Software factory needs
-help" has the reason.
+If the agent cannot do it, or you have to decide something first, an issue "Factory needs help: …" has
+the reason, and [you can answer there](needs_help.md).
 
 ## Which issues count
 

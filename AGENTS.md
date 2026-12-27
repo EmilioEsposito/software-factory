@@ -20,7 +20,8 @@ code cannot show, for people and for coding agents.
 - The tests are the only review that a routine update gets. Loosening a check in `src/checks.py` or
   `src/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
 - Only the owner reacts with 👍 or 👎 to a pull request of the factory or to its comments. A coding agent
-  often acts on GitHub with the owner's account, so it must never react there.
+  often acts on GitHub with the owner's account, so it must never react there. Nor may it comment `retry`
+  on an issue "Factory needs help: …" unless the owner asked for that, because it starts an agent.
 - Editing a file in `src/prompts` changes what the agents do. Treat it as a change to the code.
 
 ## Plans
@@ -47,8 +48,8 @@ code cannot show, for people and for coding agents.
 
 - The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
 - Only the job for the agents installs packages. `attach_screenshots.py`, `dependency_factory.py`, `issue_task.py`,
-  `logfire_investigate.py`, `triage.py` and `report_failure.py` have to work with the standard library alone.
-- `report_failure.py` also has to work when the settings are wrong, because it tells the owner so.
+  `logfire_investigate.py`, `needs_help.py`, `triage.py` and `report_failure.py` have to work with the standard library alone.
+- `report_failure.py` and `needs_help.py` also have to work when the settings are wrong, because they tell the owner so.
 - `src/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
   1Password stay out of the program that can act as the bots. Update it with
   `uv lock --script src/read_keys.py --upgrade`.

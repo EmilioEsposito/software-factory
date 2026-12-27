@@ -8,6 +8,7 @@ first line. So nothing here may need the settings.
 import os
 
 import github
+import needs_help
 import settings
 
 
@@ -19,8 +20,8 @@ def main() -> None:
             settings.load()
         except settings.FactoryError as error:
             reason = github.explain(error)
-    repo, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
-    github.ask_for_help(repo, run_id, f"{os.environ['TITLE']}: {reason}")
+    about = os.environ["TITLE"], os.environ["TASK"]
+    needs_help.task_stopped(os.environ["GITHUB_REPOSITORY"], *about, reason)
 
 
 if __name__ == "__main__":

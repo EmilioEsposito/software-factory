@@ -37,8 +37,8 @@ Logfire can also copy a caller's `baggage` header onto the records, so productio
 that header.
 
 Some errors cannot be explained from facts alone. If such an error did harm, the agent does not
-guess. It says what to look for in Logfire, and the issue "Software factory needs help" passes that on
-to the owner. "Errors from production" has the link to the error.
+guess. It says what to look for in Logfire, and an [issue of its own](needs_help.md) passes that on
+to the owner, who can answer there with what the text says. "Errors from production" has the link to the error.
 
 ## What it decides
 
@@ -52,7 +52,7 @@ grows. Age and count alone decide nothing. Every error gets one of these, with a
 | To fix next | It needs a fix, but not in this pull request | The next run |
 | Wait and see | It did little harm, and the facts are too thin | It happens again |
 | Nobody has to act | The code deals with it, or it did no harm | It gets three times as frequent, and at least 5 a week |
-| You have to look | It did harm or could, and only the text in Logfire can say why | Never. The issue "Software factory needs help" has it |
+| You have to look | It did harm or could, and only the text in Logfire can say why | Only after the owner answers in the issue "Factory needs help: …" |
 
 **Settled means that the agents leave an error alone for now,** and not that a fix is merged or live. Every
 decision settles an error, except "To fix next". An error that a session got and did not decide about,
@@ -91,7 +91,7 @@ The agent chooses the order and the reasons. It does not choose these:
 
 - A session costs at most what any [task](factory_agent.md) may.
 - A run starts nothing while an agent is at work, or while five pull requests of the agent are open. In
-  the second case, the errors that wait are listed in "Software factory needs help".
+  the second case, [an issue](needs_help.md) tells the owner that errors wait.
 - An error that three sessions leave unfinished goes to the owner. A session that cost nothing, for
   example because a spending limit is used up, does not count.
 - A session gets at most 20 errors. The rest wait for the next run.
@@ -120,7 +120,7 @@ if production already ran the code that should have stopped it:
 | Opened a pull request | That pull request, merged |
 | Said that something else fixes it | The code that it looked at, and what was merged of the agents' pull requests that were open then, because one of those can be the reason |
 
-If a second merged fix does not stop the error either, the issue "Software factory needs help" gives
+If a second merged fix does not stop the error either, an issue "Factory needs help: …" gives
 it to the owner. If the owner closes a pull request without merging it, its errors stay settled
 until their rows go away.
 

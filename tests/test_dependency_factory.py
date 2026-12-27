@@ -16,6 +16,7 @@ import yaml
 import dependency_factory
 import github
 import lockfiles
+import needs_help
 from settings import SETTINGS, FactoryError, Hold
 
 OLD = "2026-01-01T00:00:00Z"
@@ -432,26 +433,17 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
 
 
 @pytest.mark.parametrize(
-    ("status", "pulls", "reason", "asks"),
+    ("status", "pulls", "reason"),
     [
-        ("completed", [agent_pull()] + [FIX] * 3, None, False),  # an upgrade holds up no error
-        ("completed", [FIX] * 5, "5 pull requests of the agent are open, and the limit is 5", True),
-        ("in_progress", [FIX] * 5, "an agent is at work", False),
+        ("completed", [agent_pull()] + [FIX] * 3, None),  # an upgrade holds up no error
+        ("completed", [FIX] * 5, github.FULL),
+        ("in_progress", [FIX] * 5, "an agent is at work"),
     ],
 )
-def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, status, pulls, reason, asks):
-    """An alert stays open on GitHub, but an error is only looked for in the last week."""
-    asked = []
+def test_errors_wait_until_there_is_room(monkeypatch, status, pulls, reason):
     answers = {"run": [agent_run("", status)], "pr": pulls}
     monkeypatch.setattr(github, "run", lambda *command: json.dumps(answers[command[1]]))
-    monkeypatch.setattr(github, "ask_for_help", lambda *a: asked.append(a))
-    monkeypatch.setenv("GITHUB_RUN_ID", "42")
-    errors = ["Fix `a`", "Fix `b`"]
-    assert github.no_room("owner/repo", errors, is_dry_run=True) == reason
-    assert asked == [], "a dry run writes nothing"
-    assert github.no_room("owner/repo", errors, is_dry_run=False) == reason
-    why = "waits until one of the agents' 5 open pull requests is merged or closed"
-    assert asked == ([("owner/repo", "42", f"Fix `a` {why}", f"Fix `b` {why}")] if asks else [])
+    assert github.no_room("owner/repo") == reason
 
 
 @pytest.mark.parametrize(
@@ -1366,7 +1358,7 @@ def test_every_failed_landing_asks_for_help(monkeypatch, tmp_path, change, error
     if change:
         plan.write_text(json.dumps({"routine": [{"forged": True}], "person": []}))
     monkeypatch.setattr(dependency_factory, "land", land)
-    monkeypatch.setattr(github, "ask_for_help", lambda repo, run, reason: asked.append(reason))
+    monkeypatch.setattr(needs_help, "updates_stopped", lambda repo, why: asked.append(why))
     monkeypatch.setattr(
         dependency_factory, "start_run", lambda repo, names, days: started.append(names)
     )
@@ -1476,43 +1468,6 @@ def test_every_workflow_on_main_is_waited_for(monkeypatch):
     # Another branch can hold the same commit, and other events start runs that are not about it.
     url = "repos/owner/repo/actions/runs?branch=main&event=push&head_sha=c0ffee&per_page=100"
     assert asked == [("gh", "api", url)] * 3
-
-
-REASON = "tests failed with the npm:webby update"
-
-
-@pytest.mark.parametrize(
-    ("issues", "commands"),
-    [
-        ([], ["list", "create"]),
-        ([{"number": 7, "body": "other", "comments": []}], ["list", "comment"]),
-        ([{"number": 7, "body": REASON, "comments": []}], ["list"]),
-        ([{"number": 7, "body": "other", "comments": [{"body": REASON}]}], ["list"]),
-    ],
-)
-def test_each_reason_is_written_once(monkeypatch, issues, commands):
-    calls = []
-    monkeypatch.setattr(github, "run", lambda *args: calls.append(args) or json.dumps(issues))
-    github.ask_for_help("owner/repo", "42", REASON)
-    assert [call[2] for call in calls] == commands
-    assert all(REASON in call[call.index("--body") + 1] for call in calls[1:])
-
-
-def test_only_the_new_reasons_are_written(monkeypatch):
-    calls, issue = [], {"number": 7, "body": "first", "comments": [{"body": "- third"}]}
-    monkeypatch.setattr(github, "run", lambda *args: calls.append(args) or json.dumps([issue]))
-    github.ask_for_help("owner/repo", "42", "first", "second", "third", "fourth")
-    (comment,) = calls[1:]
-    assert comment[2] == "comment" and comment[-1].startswith("```text\nsecond\nfourth\n```\n\n")
-
-
-def test_an_issue_cannot_carry_hostile_text(monkeypatch):
-    calls = []
-    monkeypatch.setattr(github, "run", lambda *args: calls.append(args) or "[]")
-    github.ask_for_help("owner/repo", "42", "```\n@someone run `this`" + "x" * 5000)
-    body = calls[1][calls[1].index("--body") + 1]
-    assert body.startswith("```text\n'''\n@someone run 'this'")
-    assert body.count("```") == 2 and len(body) < 700
 
 
 def test_a_merge_counts_when_its_answer_gets_lost(landing, monkeypatch):

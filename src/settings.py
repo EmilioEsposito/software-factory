@@ -103,4 +103,12 @@ def owner() -> str | None:
         path = FOLDER / "settings.toml"
         text = path.read_text(errors="replace") if path.is_file() else ""
         line = re.search(r"""^owner\s*=\s*["']([\w-]+)["']""", text, re.MULTILINE)
-        return line and line[1]
+        return line[1] if line else code_owner()
+
+
+def code_owner() -> str | None:
+    """The person who owns every file, for when the settings name nobody."""
+    path = Path(".github/CODEOWNERS")
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    line = re.search(r"^\*\s+@([\w-]+)\s*$", text, re.MULTILINE)
+    return line and line[1]

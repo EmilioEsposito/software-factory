@@ -12,6 +12,7 @@ import pytest
 
 import github
 import logfire_investigate as job
+import needs_help
 import triage
 from settings import FactoryError
 
@@ -435,9 +436,12 @@ def hub(monkeypatch):
         return json.dumps({"status": "ahead" if older in run.live else "diverged"})
 
     run.issue, run.pulls, run.live, run.asked = None, [], {OLD, FIX}, []
+    run.settled = []
     monkeypatch.setattr(github, "run", run)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
-    monkeypatch.setattr(github, "ask_for_help", lambda *given: run.asked.append(given))
+    monkeypatch.setattr(needs_help, "error_unclear", lambda *given: run.asked.append(given))
+    monkeypatch.setattr(needs_help, "too_many_pulls", lambda repo: run.asked.append(repo))
+    monkeypatch.setattr(needs_help, "settle", lambda *given: run.settled.append(given))
     monkeypatch.setenv("AGENT_IS_ON", "true")
     monkeypatch.setenv("DRY_RUN", "false")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
@@ -475,7 +479,9 @@ def test_an_error_goes_to_a_session_until_one_settles_it(hub, known, found, note
 @pytest.mark.parametrize("verdict", ["next", None])
 def test_the_owner_gets_an_error_that_no_session_finishes(hub, verdict):
     said, ask, record, _ = look_back(entry(verdict, given=3), error())
-    assert (said, ask) == (None, [f"{ERROR}: 3 sessions had it and did not finish it"])
+    assert said is None
+    ((asked, why),) = ask
+    assert (asked.name, why) == (ERROR, "3 sessions had it and did not finish it")
     assert record.entries[ERROR]["verdict"] == "owner"  # so it is asked once
 
 
@@ -528,7 +534,9 @@ def test_an_error_waits_until_its_fix_is_live(hub, known, pulls, found):
 def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(hub):
     hub.pulls = [agent_pull()]
     said, ask, *_ = look_back(entry(pull=7, fixes=2), error())
-    assert (said, ask) == (None, [f"{ERROR} still happens after a second fix"])
+    assert said is None
+    ((asked, why),) = ask
+    assert (asked.name, why) == (ERROR, "it still happens after a second fix")
 
 
 @pytest.fixture
@@ -618,6 +626,17 @@ def test_a_dry_run_asks_the_owner_nothing(workflow, hub, monkeypatch, dry):
     monkeypatch.setenv("DRY_RUN", dry)
     job.main()
     assert bool(hub.asked) == (hub.issue != before) == (dry == "false")
+
+
+@pytest.mark.parametrize(
+    ("no_room", "asks", "settles"),
+    [(None, False, True), (github.FULL, True, False), (BUSY, False, False)],
+)
+def test_the_owner_hears_that_errors_wait_for_room(workflow, hub, no_room, asks, settles):
+    workflow[0].no_room = no_room
+    job.main()
+    assert hub.asked == ["owner/repo"] * asks
+    assert hub.settled == [("owner/repo", needs_help.FULL)] * settles
 
 
 def test_one_session_gets_a_limited_number_of_errors(workflow, capsys):

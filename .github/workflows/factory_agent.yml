@@ -106,6 +106,7 @@ jobs:
       - if: ${{ failure() }}
         env:
           TITLE: ${{ inputs.title }}
+          TASK: ${{ inputs.task }}
           REASON: ${{ steps.task.outputs.reason }}
           GH_TOKEN: ${{ github.token }}
         run: python ../factory/src/report_failure.py
