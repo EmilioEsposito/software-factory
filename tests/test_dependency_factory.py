@@ -432,21 +432,24 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
 
 
 @pytest.mark.parametrize(
-    ("status", "pulls", "room", "asks"),
+    ("status", "pulls", "reason", "asks"),
     [
-        ("completed", [agent_pull()] + [FIX] * 3, True, False),  # an upgrade holds up no error
-        ("completed", [FIX] * 5, False, True),
-        ("in_progress", [FIX] * 5, False, False),
+        ("completed", [agent_pull()] + [FIX] * 3, None, False),  # an upgrade holds up no error
+        ("completed", [FIX] * 5, "5 pull requests of the agent are open, and the limit is 5", True),
+        ("in_progress", [FIX] * 5, "an agent is at work", False),
     ],
 )
-def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, status, pulls, room, asks):
+def test_an_error_that_has_to_wait_is_not_forgotten(monkeypatch, status, pulls, reason, asks):
     """An alert stays open on GitHub, but an error is only looked for in the last week."""
     asked = []
     answers = {"run": [agent_run("", status)], "pr": pulls}
     monkeypatch.setattr(github, "run", lambda *command: json.dumps(answers[command[1]]))
     monkeypatch.setattr(github, "ask_for_help", lambda *a: asked.append(a))
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
-    assert github.has_room("owner/repo", ["Fix `a`", "Fix `b`"]) == room
+    errors = ["Fix `a`", "Fix `b`"]
+    assert github.no_room("owner/repo", errors, is_dry_run=True) == reason
+    assert asked == [], "a dry run writes nothing"
+    assert github.no_room("owner/repo", errors, is_dry_run=False) == reason
     why = "waits until one of the agents' 5 open pull requests is merged or closed"
     assert asked == ([("owner/repo", "42", f"Fix `a` {why}", f"Fix `b` {why}")] if asks else [])
 

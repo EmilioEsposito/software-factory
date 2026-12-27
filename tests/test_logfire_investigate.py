@@ -439,6 +439,7 @@ def hub(monkeypatch):
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
     monkeypatch.setattr(github, "ask_for_help", lambda *given: run.asked.append(given))
     monkeypatch.setenv("AGENT_IS_ON", "true")
+    monkeypatch.setenv("DRY_RUN", "false")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     return run
@@ -447,8 +448,9 @@ def hub(monkeypatch):
 def look_back(known: dict | None, found: job.Error):
     record = triage.Record("owner/repo")
     record.entries = {ERROR: known} if known else {}
-    due, ask = job.look_back(record, [found])
-    return due[0].note if due else None, ask, record
+    due, ask, settled = job.look_back(record, [found])
+    assert len(due) + len(settled) == 1
+    return due[0].note if due else None, ask, record, settled
 
 
 @pytest.mark.parametrize(
@@ -466,13 +468,13 @@ def look_back(known: dict | None, found: job.Error):
     ],
 )
 def test_an_error_goes_to_a_session_until_one_settles_it(hub, known, found, note):
-    said, ask, _ = look_back(known, error(**found))
+    said, ask, *_ = look_back(known, error(**found))
     assert ask == [] and (said is None if note is None else note in said)
 
 
 @pytest.mark.parametrize("verdict", ["next", None])
 def test_the_owner_gets_an_error_that_no_session_finishes(hub, verdict):
-    said, ask, record = look_back(entry(verdict, given=3), error())
+    said, ask, record, _ = look_back(entry(verdict, given=3), error())
     assert (said, ask) == (None, [f"{ERROR}: 3 sessions had it and did not finish it"])
     assert record.entries[ERROR]["verdict"] == "owner"  # so it is asked once
 
@@ -498,7 +500,7 @@ def test_the_owner_gets_an_error_that_no_session_finishes(hub, verdict):
 )
 def test_an_error_that_a_live_fix_did_not_stop_comes_back(hub, known, pulls, says):
     hub.pulls = pulls
-    said, ask, _ = look_back(known, error())
+    said, ask, *_ = look_back(known, error())
     assert said.startswith("**It came back.**") and says in said and ask == []
 
 
@@ -515,16 +517,17 @@ def test_an_error_that_a_live_fix_did_not_stop_comes_back(hub, known, pulls, say
         (entry(), [], {"last": "2026-12-19T09:00:00Z"}),  # nothing new
     ],
 )
-def test_an_error_waits_until_its_fix_is_live(hub, known, pulls, found, capsys):
+def test_an_error_waits_until_its_fix_is_live(hub, known, pulls, found):
     hub.pulls = pulls
-    assert look_back(known, error(**found))[:2] == (None, [])
+    said, ask, _, settled = look_back(known, error(**found))
+    assert (said, ask) == (None, [])
     where = "#7" if known.get("pull") else "another change"
-    assert f"Settled for now, on 2026-12-20: Fix in {where}. Because." in capsys.readouterr().out
+    assert settled == [f"- {ERROR}: **Fix in {where}**, on 2026-12-20. Because."]
 
 
 def test_the_owner_gets_an_error_that_a_second_fix_did_not_stop(hub):
     hub.pulls = [agent_pull()]
-    said, ask, _ = look_back(entry(pull=7, fixes=2), error())
+    said, ask, *_ = look_back(entry(pull=7, fixes=2), error())
     assert (said, ask) == (None, [f"{ERROR} still happens after a second fix"])
 
 
@@ -539,11 +542,11 @@ def workflow(monkeypatch, tmp_path, hub):
             raise open_url.answer
         return BytesIO(open_url.answer)
 
-    open_url.room = True
+    open_url.no_room = None
     open_url.answer = json.dumps({"columns": [], "rows": [row(**CALL)]}).encode()
     monkeypatch.setattr(job.urllib.request, "urlopen", open_url)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
-    monkeypatch.setattr(github, "has_room", lambda repo, names: open_url.room)
+    monkeypatch.setattr(github, "no_room", lambda *given: open_url.no_room)
     monkeypatch.setattr(github, "start_agent", lambda *task: given.append(task))
     monkeypatch.setenv("LOGFIRE_GHA_TOKEN", "key-for-logfire")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
@@ -560,19 +563,61 @@ def test_a_run_gives_the_tasks_to_the_agents(workflow, tmp_path, capsys):
     ((repo, title, text),) = given
     assert repo == "owner/repo" and title.startswith(f"{triage.TASK} (")
     shown = (tmp_path / "summary").read_text()
-    assert text in shown and f"**Given to the agents:** {title}" in shown
+    assert shown.startswith("# Starting the agent with 1 error\n")
+    assert shown.endswith(f"\n---\n\n{text}\n\n"), "nothing of ours can look like the task"
     assert "## 1. Status 400" in text and '\nTriage: [{"error": 1, ' in text
     ((number, known),) = triage.Record("owner/repo").of_task(title).items()
     assert (number, known["given"], known["times"]) == (1, 1, 4) and "verdict" not in known
 
 
-@pytest.mark.parametrize("why", ["off", "no room"])
-def test_nothing_is_written_down_when_no_session_starts(workflow, hub, monkeypatch, why):
+BUSY = "an agent is at work"
+SETTLED = entry("wait", last=NEWEST["last"])
+
+
+@pytest.mark.parametrize(
+    ("dry", "on", "no_room", "rows", "known", "says"),
+    [
+        (True, True, None, [CALL], None, "Dry run: would start the agent with 1 error"),
+        (True, True, BUSY, [CALL], None, f"Dry run: would not start the agent, because {BUSY}"),
+        (True, False, None, [CALL], None, "Dry run: would not start the agent, because the agents"),
+        (True, True, None, [CALL], SETTLED, "because every error is settled for now"),
+        (True, True, None, [], None, "because there is no error to look into from the last 7 days"),
+        (False, False, None, [CALL], None, "Did not start the agent, because the agents are"),
+        (False, True, BUSY, [CALL], None, f"Did not start the agent, because {BUSY}"),
+    ],
+)
+def test_a_run_first_says_why_no_session_starts(
+    workflow, hub, monkeypatch, tmp_path, dry, on, no_room, rows, known, says
+):
     open_url, _, given = workflow
-    open_url.room = why != "no room"
-    monkeypatch.setenv("AGENT_IS_ON", str(why != "off").lower())
+    open_url.no_room = no_room
+    open_url.answer = json.dumps({"rows": [row(**one) for one in rows]}).encode()
+    if known:
+        name = job.make_errors([row(**CALL)])[0][0].name
+        hub.issue = {"title": triage.ISSUE, "number": 3, "html_url": "https://issue/3"}
+        hub.issue["body"] = f"<!-- state: {json.dumps({name: known})} -->"
+    before = dict(hub.issue or {})
+    monkeypatch.setenv("AGENT_IS_ON", str(on).lower())
+    monkeypatch.setenv("DRY_RUN", str(dry).lower())
     job.main()
-    assert given == [] and hub.issue is None
+    shown = (tmp_path / "summary").read_text()
+    assert says in shown.splitlines()[0]
+    assert ("## The task for the agent, with 1 error" in shown) == bool(rows and not known)
+    assert ("## Settled for now" in shown) == bool(known)
+    assert given == [] and hub.asked == [] and (hub.issue or {}) == before
+
+
+@pytest.mark.parametrize("dry", ["true", "false"])
+def test_a_dry_run_asks_the_owner_nothing(workflow, hub, monkeypatch, dry):
+    unfinished = [error(job.make_errors([row(**CALL)])[0][0].name)]
+    monkeypatch.setattr(job, "make_errors", lambda rows: (unfinished, 0))
+    state = json.dumps({unfinished[0].name: entry("next", given=3, trace="https://trace")})
+    hub.issue = {"title": triage.ISSUE, "number": 3, "html_url": "https://issue/3"}
+    hub.issue["body"] = f"<!-- state: {state} -->"
+    before = dict(hub.issue)
+    monkeypatch.setenv("DRY_RUN", dry)
+    job.main()
+    assert bool(hub.asked) == (hub.issue != before) == (dry == "false")
 
 
 def test_one_session_gets_a_limited_number_of_errors(workflow, capsys):

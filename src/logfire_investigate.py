@@ -222,6 +222,19 @@ a pull request is as public as the list.
 Do not use `owner` for an error that did no harm.
 """
 
+# The summary of a run ends with the task, which has headings of its own.
+SHOWN = """\
+## The task for the agent, with {count}
+
+Everything below the line is the text that the agent gets, word for word. It also gets the same standing
+instructions each time, which are not shown here:
+[the factory's](https://github.com/EmilioEsposito/software-factory/tree/main/src/prompts) and
+[this repository's](https://github.com/{repo}/blob/main/.github/software-factory/worker.md).
+
+---
+
+{task}"""
+
 CAME_BACK = (
     "**It came back.** {answer}. Production has had that code since, and it happened again. Find out "
     "why that was not enough before you change anything."
@@ -436,9 +449,11 @@ class Earlier:
         return said if all(self.has(error.commit, older) for older in commits) else None
 
 
-def look_back(record: triage.Record, errors: list[Error]) -> tuple[list[Error], list[str]]:
-    """The errors that a session should get now, and what to ask the owner."""
-    earlier, due, ask = Earlier(record.repo), [], []
+def look_back(
+    record: triage.Record, errors: list[Error]
+) -> tuple[list[Error], list[str], list[str]]:
+    """The errors that a session should get now, what to ask the owner, and what is settled."""
+    earlier, due, ask, settled = Earlier(record.repo), [], [], []
     for error in errors:
         entry = record.entries.get(error.name)
         if not entry:
@@ -472,8 +487,8 @@ def look_back(record: triage.Record, errors: list[Error]) -> tuple[list[Error], 
             due.append(error)
         else:
             decided = triage.decision(record.entries[error.name])
-            github.report(f"### {error.name}\n\nSettled for now, on {day}: {decided}. {why or ''}")
-    return due, ask
+            settled.append(f"- {error.name}: **{decided}**, on {day}. {why or ''}".rstrip())
+    return due, ask, settled
 
 
 def make_task(errors: list[Error]) -> str:
@@ -481,31 +496,52 @@ def make_task(errors: list[Error]) -> str:
     return TASK.format(errors=listed, mark=triage.MARK, together=TOGETHER, length=triage.MAX_REASON)
 
 
+def why_not(repo: str, errors: list[Error], due: list[Error], is_dry_run: bool) -> str | None:
+    """Why no session starts, if so."""
+    if not errors:
+        return f"there is no error to look into from the last {DAYS} days"
+    if not due:
+        return "every error is settled for now"
+    if os.environ["AGENT_IS_ON"] != "true":
+        return "the agents are switched off (`FACTORY_AGENTS`)"
+    return github.no_room(repo, [error.name for error in due[:MAX_ERRORS]], is_dry_run)
+
+
 def main() -> None:
-    repo = os.environ["GITHUB_REPOSITORY"]
+    repo, is_dry_run = os.environ["GITHUB_REPOSITORY"], os.environ["DRY_RUN"] == "true"
     errors, nowhere = make_errors(ask_logfire())
     record = triage.Record(repo)
-    due, ask = look_back(record, errors)
+    due, ask, settled = look_back(record, errors)
+    given = due[:MAX_ERRORS]
+    reason = why_not(repo, errors, due, is_dry_run)
+    count = f"{len(given)} error{'s' if len(given) > 1 else ''}"
+    # The answer comes first, because the rest can be long.
+    if reason:
+        start = "Dry run: would not start" if is_dry_run else "Did not start"
+        github.report(f"# {start} the agent, because {reason}")
+    else:
+        start = "Dry run: would start" if is_dry_run else "Starting"
+        github.report(f"# {start} the agent with {count}")
+    if len(due) > len(given):
+        github.report(f"{len(due) - len(given)} more have to wait for the next run.")
+    if settled:
+        github.report("## Settled for now, so not for the agent\n\n" + "\n".join(settled))
     if nowhere:
         github.report(
             f"Left out: {nowhere} errors without a route, a job, a tool or a line of code, because "
             "there is nowhere to look."
         )
-    given = due[:MAX_ERRORS]
     if given:
-        github.report(make_task(given))
-    if len(due) > len(given):
-        github.report(f"{len(due) - len(given)} more have to wait for the next run.")
-    asked = None
-    if os.environ.get("AGENT_IS_ON") == "true":
-        if ask:
-            github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *ask)
-            record.save()
-        if given and github.has_room(repo, [error.name for error in given]):
-            asked = f"{triage.TASK} ({datetime.now(UTC):%b %d, %H:%M} UTC)"
-            record.give(asked, given)
-            github.start_agent(repo, asked, make_task(given))
-    github.report(f"**Given to the agents:** {asked or 'nothing'}")
+        github.report(SHOWN.format(count=count, repo=repo, task=make_task(given)))
+    if is_dry_run or os.environ["AGENT_IS_ON"] != "true":
+        return
+    if ask:
+        github.ask_for_help(repo, os.environ["GITHUB_RUN_ID"], *ask)
+        record.save()
+    if not reason:
+        title = f"{triage.TASK} ({datetime.now(UTC):%b %d, %H:%M} UTC)"
+        record.give(title, given)
+        github.start_agent(repo, title, make_task(given))
 
 
 if __name__ == "__main__":
