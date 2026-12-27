@@ -2,7 +2,7 @@
 
 The owner reads its table. The programs read the same facts from a comment in its text that the page
 does not show: `logfire_investigate.py` writes which errors it gives to a session, and
-`factory_agent.py` writes what the session decided. docs/logfire_investigate.md says what happens then.
+`run_task.py` writes what the session decided. docs/logfire_investigate.md says what happens then.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import re
 import textwrap
 from datetime import UTC, datetime, timedelta
 
-import github
+from helpers import github
 
 ISSUE = "Errors from production"
 TASK = "Fix errors from production"  # how the title of each such task starts

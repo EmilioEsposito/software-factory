@@ -5,8 +5,10 @@ code in that container is given a GitHub token. Anthropic keeps the tokens outsi
 what leaves: one to what Git sends, one to the calls of GitHub's tools. It does the same with the
 keys that the worker's tests may use, and the container has only a stand-in for each.
 
-Another platform needs a module like this one, with a class that fits `Platform` in agents.py. It
-goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
+agents/worker/claude.py and agents/reviewer/claude.py have what differs between the two agents.
+
+Another platform needs a module like this one, with a class that fits `Platform` in common.py. It
+goes into PLATFORMS in run_task.py, and then a repository can choose it for each agent.
 """
 
 from __future__ import annotations
@@ -16,99 +18,54 @@ import os
 import time
 from pathlib import Path
 
-import github
-from agents import (
-    DOCS,
-    DONE,
-    MCP_KEYS,
-    MCPS,
-    Bot,
-    hosts_for,
-    identity,
-    instructions,
-    lookups,
-    mcp_credential,
-)
-from screenshots import File
-from settings import SETTINGS
+from agents.network import REGISTRIES, hosts_for
+from agents.reviewer import claude as reviewer
+from agents.worker import claude as worker
+from agents.worker.mcps import MCP_KEYS, MCPS
+from helpers import github
+from helpers.bots import Bot, identity
+from helpers.screenshots import File
+from helpers.settings import SETTINGS
+from platforms.common import DONE, addition, instructions, lookups, mcp_credential
 
+AGENTS = {"worker": worker, "reviewer": reviewer}
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
 OUTPUTS = "/mnt/session/outputs"  # Anthropic hands over the files in this folder
-GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
+GITHUB = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
 
 
-def allow(policy: str, *names: str) -> list[dict]:
-    return [
-        {"name": name, "enabled": True, "permission_policy": {"type": policy}} for name in names
-    ]
-
-
-# What each agent is called at Anthropic, and the GitHub tools that it has
-AGENTS = {
-    "worker": (
-        "software-factory",
-        "create_pull_request",
-        "add_reply_to_pull_request_comment",
-    ),
-    "reviewer": (
-        "software-factory-reviewer",
-        "pull_request_review_write",
-        "add_comment_to_pending_review",
-    ),
-}
-
-
-# The worker can start other agents, for example to look into several errors at once: copies of itself,
-# and helpers with instructions that it writes. Anthropic gives a helper the worker's model, tools and
-# MCP servers, with the same limits, and the same container and keys, and nothing can add to that. The
-# cost of all of them counts towards the session's limit. The worker cannot start a workflow, which can
-# have far more agents. To take this back, send None. Anthropic keeps what an update leaves out.
-SUBAGENTS = {
-    "type": "multiagent_20261001",
-    "subagents": {
-        "type": "enabled",
-        "inline_agents": {"type": "enabled"},
-        "predefined_agents": [{"type": "self"}],
-    },
-    "workflows": {"type": "disabled"},
-    "advisor": {"type": "disabled"},
-}
+def toolset(kind: str, policies: dict[str, str], **which: str) -> dict:
+    """Only these tools of a set, each with its policy."""
+    return {
+        "type": kind,
+        **which,
+        "default_config": {"enabled": False},
+        "configs": [
+            {"name": name, "enabled": True, "permission_policy": {"type": policy}}
+            for name, policy in policies.items()
+        ],
+    }
 
 
 def definition(kind: str, repo: str, model: str) -> dict:
-    """An agent as Anthropic stores it. The two differ in their prompt and their GitHub tools."""
-    name, *on_github = AGENTS[kind]
-    servers = {GITHUB_TOOLS["name"]: (GITHUB_TOOLS["url"], *on_github)}
-    if kind == "worker":
-        servers |= {mcp: MCPS[mcp] for mcp in SETTINGS.agents.worker_mcps}
+    """An agent as Anthropic stores it, and as its console shows it."""
+    agent, mcps = AGENTS[kind], SETTINGS.agents.worker_mcps if kind == "worker" else []
+    servers = {GITHUB["name"]: (GITHUB["url"], *agent.GITHUB_TOOLS)}
+    servers |= {mcp: MCPS[mcp] for mcp in mcps}
     return {
-        "name": name,
-        "model": {"id": model, "effort": "medium"},
-        "system": instructions(kind, repo, OUTPUTS) + (DOCS if "context7" in servers else ""),
+        "name": agent.NAME,
+        "model": {"id": model, "effort": agent.EFFORT},
+        "system": instructions(kind, repo, OUTPUTS)
+        + (addition(kind, "context7") if "context7" in mcps else ""),
         "mcp_servers": [{"type": "url", "name": n, "url": url} for n, (url, *_) in servers.items()],
         "tools": [
-            {
-                "type": "agent_toolset_20260401",
-                "default_config": {"enabled": False},  # so no web search and no web fetch
-                "configs": [
-                    # Not "read", which also takes the AGENTS.md beside a file as instructions, even
-                    # in a package that a stranger wrote.
-                    *allow("always_allow", "glob", "grep"),
-                    # Anthropic checks each of these calls and can refuse it.
-                    *allow("auto", "write", "edit", "bash"),
-                ],
-            },
+            toolset("agent_toolset_20260401", agent.TOOLS),
             *(
-                {
-                    "type": "mcp_toolset",
-                    "mcp_server_name": name,
-                    "default_config": {"enabled": False},
-                    "configs": allow("auto", *tools),
-                }
+                toolset("mcp_toolset", dict.fromkeys(tools, "auto"), mcp_server_name=name)
                 for name, (_, *tools) in servers.items()
             ),
         ],
-        "multiagent": SUBAGENTS if kind == "worker" else None,
+        "multiagent": agent.SUBAGENTS,
     }
 
 
@@ -122,12 +79,7 @@ def environment(kind: str) -> dict:
             "networking": {
                 "type": "limited",  # to these hosts, the repository and GitHub's tools
                 "allow_mcp_servers": True,
-                "allowed_hosts": [
-                    "registry.npmjs.org",
-                    "pypi.org",
-                    "files.pythonhosted.org",
-                    *hosts_for(kind),
-                ],
+                "allowed_hosts": [*REGISTRIES, *hosts_for(kind)],
             },
         },
     }
@@ -215,7 +167,7 @@ class Agent:
     ) -> None:
         client, kind, bot = self.client, self.kind, self.bot
         for_git, for_tools = self.new_tokens()
-        access = {"type": "static_bearer", "mcp_server_url": GITHUB_TOOLS["url"]}
+        access = {"type": "static_bearer", "mcp_server_url": GITHUB["url"]}
         self.credential = client.beta.vaults.credentials.create(
             vault_id=self.vault, auth={**access, "token": for_tools}
         ).id
@@ -273,7 +225,7 @@ class Agent:
         return stopped
 
     def lookups(self) -> str:
-        """What the log says about `worker_mcps`. The calls of its subagents are not in here."""
+        """What the log says about `worker_mcps`. The calls of its copies are not in here."""
         kinds = ["agent.mcp_tool_use", "agent.mcp_tool_result"]
         events = list(self.client.beta.sessions.events.list(self.id, types=kinds))
         asked = {
@@ -290,7 +242,7 @@ class Agent:
 
     def wait(self) -> str:
         events = self.client.beta.sessions.events
-        # The session can be idle for a moment before a subagent's report wakes the worker again.
+        # The session can be idle for a moment before a copy's report wakes the worker again.
         states = ["session.status_running", "session.status_idle", "session.status_terminated"]
         deadline = time.monotonic() + MAX_MINUTES * 60
         while time.monotonic() < deadline:

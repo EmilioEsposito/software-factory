@@ -49,4 +49,4 @@ a contributor cannot decide, and a stranger may have contributed.
 ## Setting it up
 
 [issue_task.yml](../example/.github/workflows/issue_task.yml) has to start on `issue_comment`, as in the
-example. The code is in [needs_help.py](../src/needs_help.py) and [issue_task.py](../src/issue_task.py).
+example. The code is in [needs_help.py](../src/helpers/needs_help.py) and [issue_task.py](../src/issue_task.py).

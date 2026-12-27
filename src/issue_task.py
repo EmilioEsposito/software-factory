@@ -16,11 +16,9 @@ import os
 import re
 from pathlib import Path
 
-import github
 import logfire_investigate
-import needs_help
-import triage
-from settings import SETTINGS
+from helpers import github, needs_help, triage
+from helpers.settings import SETTINGS
 
 LABEL = "factory"  # the workflow names it too
 MAX_TEXT = 50_000  # GitHub starts no run with more than about 65,000 characters

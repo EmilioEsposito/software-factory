@@ -9,6 +9,8 @@ A worker gets no token at all, because one lasts an hour and a running container
 one. Its `origin` is a copy inside the container. When it stops, OpenAI publishes what it pushed there
 as a file, and this program pushes that to GitHub as the worker's bot. Its two tools are functions of
 this program.
+
+agents/worker/codex.py and agents/reviewer/codex.py have what differs between the two agents.
 """
 
 from __future__ import annotations
@@ -22,25 +24,19 @@ import tempfile
 import time
 from pathlib import Path
 
-import github
-import screenshots
-from agents import (
-    DOCS,
-    DONE,
-    MCP_KEYS,
-    MCPS,
-    Bot,
-    hosts_for,
-    identity,
-    instructions,
-    lookups,
-    mcp_credential,
-)
-from screenshots import File
-from settings import FOLDER, SETTINGS, FactoryError
+from agents.network import REGISTRIES, hosts_for
+from agents.reviewer import codex as reviewer
+from agents.worker import codex as worker
+from agents.worker.mcps import MCP_KEYS, MCPS
+from helpers import github, screenshots
+from helpers.bots import Bot, identity
+from helpers.screenshots import File
+from helpers.settings import FOLDER, SETTINGS, FactoryError
+from platforms.common import DONE, addition, instructions, lookups, mcp_credential
 
+AGENTS = {"worker": worker, "reviewer": reviewer}
 MAX_MINUTES = 50  # for one message, because the token for GitHub's tools lasts an hour
-GITHUB_TOOLS = "https://api.githubcopilot.com/mcp/"
+GITHUB = "https://api.githubcopilot.com/mcp/"
 COPY = "/workspace/repository.git"  # where the container has what we send
 # How far back the history goes that an agent gets. OpenAI takes at most 50 MiB for a container,
 # all files together, and a whole history can be larger.
@@ -82,7 +78,7 @@ def server(name: str, url: str, *tools: str, required: bool) -> dict:
     }
 
 
-def function(name: str, description: str, **fields: str) -> dict:
+def function(name: str, description: str, fields: dict[str, str]) -> dict:
     """A tool that this program runs, with a type for each field."""
     return {
         "type": "function",
@@ -97,29 +93,15 @@ def function(name: str, description: str, **fields: str) -> dict:
     }
 
 
-WORKER_TOOLS = [
-    function(
-        "create_pull_request",
-        "Open a draft pull request to `main` from a branch that you pushed.",
-        **{"branch": "string", "title": "string", "body": "string"},
-    ),
-    function(
-        "add_reply_to_pull_request_comment",
-        "Reply to a comment on a line of a pull request.",
-        **{"pull_request": "integer", "comment": "integer", "body": "string"},
-    ),
-    {"type": "web_search", "mode": "disabled"},
-]
-REVIEWER_TOOLS = [
-    server(
-        "github",
-        GITHUB_TOOLS,
-        "pull_request_review_write",
-        "add_comment_to_pending_review",
-        required=True,  # without these it could not submit its review
-    ),
-    {"type": "web_search", "mode": "disabled"},
-]
+def tools_for(kind: str) -> list[dict]:
+    """The worker gets functions of this program, and the reviewer gets GitHub's own tools."""
+    agent = AGENTS[kind]
+    web = {"type": "web_search", "mode": agent.WEB_SEARCH}
+    if kind == "reviewer":  # Without GitHub's tools it could not submit its review.
+        return [server("github", GITHUB, *agent.GITHUB_TOOLS, required=True), web]
+    functions = [function(name, *what) for name, what in agent.GITHUB_TOOLS.items()]
+    mcps = SETTINGS.agents.worker_mcps
+    return [*functions, web, *(server(mcp, *MCPS[mcp], required=False) for mcp in mcps)]
 
 
 def sign_in():
@@ -181,12 +163,7 @@ def environment(kind: str, repo: str, commit: str, file: str) -> dict:
         "type": "openai_hosted",
         "network": {
             "access": "restricted",
-            "allowed_domains": [
-                "registry.npmjs.org",
-                "pypi.org",
-                "files.pythonhosted.org",
-                *hosts_for(kind),
-            ],
+            "allowed_domains": [*REGISTRIES, *hosts_for(kind)],
         },
         "files": [{"type": "file_id", "file_id": file, "path": f"{COPY}.tar"}],
         "setup_commands": [{"command": command} for command in commands],
@@ -257,32 +234,27 @@ class Agent:
         ).id
         self.vault = agents.vaults.create(name=title[:60]).id
         prompt = instructions(kind, bot.repo, str(Path(OUTPUT).parent))
-        tools = REVIEWER_TOOLS
         if kind == "worker":
-            prompt += (
-                "\n" + Path(__file__).with_name("prompts").joinpath("worker-codex.md").read_text()
-            )
-            mcps = SETTINGS.agents.worker_mcps
-            prompt += DOCS if "context7" in mcps else ""
-            tools = [*WORKER_TOOLS, *(server(mcp, *MCPS[mcp], required=False) for mcp in mcps)]
+            prompt += addition(kind, "codex")
+            if "context7" in SETTINGS.agents.worker_mcps:
+                prompt += addition(kind, "context7")
             secrets = {
                 name: mcp_credential(name, key) or hidden(name, key) for name, key in keys.items()
             }
         else:
             # With every permission of its App, because GitHub counts an approval only from a bot that
             # is allowed to write.
-            access = {"type": "static_bearer", "mcp_server_url": GITHUB_TOOLS}
+            access = {"type": "static_bearer", "mcp_server_url": GITHUB}
             secrets = {"github": {**access, "token": bot.token()}}
         for name, auth in secrets.items():
             agents.vaults.credentials.create(self.vault, name=name, auth=auth)
         session = agents.sessions.create(
             agent={
                 "model": self.model,
-                "reasoning": {"effort": "medium"},
+                "reasoning": {"effort": AGENTS[kind].EFFORT},
                 "instructions": prompt,
-                "tools": tools,
-                # Copies of the worker count towards the cost of its session.
-                "multi_agent": {"enabled": kind == "worker"},
+                "tools": tools_for(kind),
+                "multi_agent": {"enabled": AGENTS[kind].SUBAGENTS},
             },
             environment=environment(kind, bot.repo, commit, self.file),
             input=text,
@@ -386,10 +358,10 @@ class Agent:
     def call(self, name: str, fields: object) -> str:
         """Run one of the worker's tools."""
         types = {"string": str, "integer": int}
-        tool = next((t for t in WORKER_TOOLS if t.get("name") == name), None)
-        if self.kind != "worker" or not tool:
+        if self.kind != "worker" or name not in worker.GITHUB_TOOLS:
             raise FactoryError("there is no such tool")
-        wanted = {f: types[k["type"]] for f, k in tool["parameters"]["properties"].items()}
+        _, needed = worker.GITHUB_TOOLS[name]
+        wanted = {field: types[kind] for field, kind in needed.items()}
         if not isinstance(fields, dict) or {f: type(v) for f, v in fields.items()} != wanted:
             raise FactoryError(f"it needs exactly these fields: {', '.join(wanted)}")
         if name == "create_pull_request":

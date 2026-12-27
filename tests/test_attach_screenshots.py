@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 import attach_screenshots
-import github
-from settings import FactoryError
+from helpers import github
+from helpers.settings import FactoryError
 
 BLOB = "https://github.com/owner/repo/blob/c1"
 LINK = "https://github.com/user-attachments/assets/a-"

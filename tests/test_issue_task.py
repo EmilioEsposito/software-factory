@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-import github
 import issue_task
-from settings import SETTINGS
+from helpers import github
+from helpers.settings import SETTINGS
 
 
 @pytest.fixture

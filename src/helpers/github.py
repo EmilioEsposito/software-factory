@@ -10,8 +10,8 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import settings
-from settings import FactoryError
+from helpers import settings
+from helpers.settings import FactoryError
 
 AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
@@ -66,9 +66,9 @@ def explain(error: Exception) -> str:
     said = " ".join(str(error).split())
     if isinstance(error, FactoryError):
         return said
-    here = Path(__file__).resolve().parent
+    ours = Path(__file__).resolve().parents[1]
     frames = traceback.extract_tb(error.__traceback__)
-    place = next((f for f in reversed(frames) if Path(f.filename).resolve().parent == here), None)
+    place = next((f for f in reversed(frames) if ours in Path(f.filename).resolve().parents), None)
     where = f" at {Path(place.filename).name}:{place.lineno}" if place else ""
     return f"{type(error).__name__}{where}: {said}"
 

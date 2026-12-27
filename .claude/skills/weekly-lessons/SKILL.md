@@ -36,7 +36,7 @@ them, start from `origin/main`, and read the `AGENTS.md` of each one that you ch
    2. A check in the factory's programs.
    3. A line for the worker or the reviewer in the repository's own instructions, in
       `.github/software-factory`.
-   4. A line in [the prompts](../../../src/prompts), only if it is true for every repository.
+   4. A line in [the prompts](../../../src/agents), only if it is true for every repository.
 6. Remove a rule that did not help, that a test now covers, or that the owner disliked. Say so in the
    pull request.
 7. Open one pull request in each repository that changes, with a row in its list for each new point.

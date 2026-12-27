@@ -15,9 +15,9 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import github
 import scorecard
-from settings import SETTINGS, FactoryError
+from helpers import github
+from helpers.settings import SETTINGS, FactoryError
 
 LIST = Path(".github/software-factory/lessons.md")
 KINDS = ("praise", "nit", "critique", "signal")

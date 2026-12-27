@@ -10,11 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 import duckdb
 import pytest
 
-import github
 import logfire_investigate as job
-import needs_help
-import triage
-from settings import FactoryError
+from helpers import github, needs_help, triage
+from helpers.settings import FactoryError
 
 NOTES = ["sample note", "person@example.invalid", "+1 412 555 0142", "sample\nnote"]
 NEWEST = {

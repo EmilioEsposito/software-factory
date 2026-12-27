@@ -4,9 +4,8 @@ import json
 
 import pytest
 
-import github
 import logfire_investigate as job
-import triage
+from helpers import github, triage
 
 LIST = '[{"error": 1, "verdict": "fixed", "reason": "It lost\\n work."}]'
 

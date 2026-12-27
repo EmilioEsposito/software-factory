@@ -3,15 +3,15 @@
 
   1. The worker writes the change and opens a draft pull request, or adds the change to one that is
      still open.
-  2. This program checks the change (checks.py) and waits for the tests.
+  2. This program checks the change (rules/checks.py) and waits for the tests.
   3. The reviewer comments on the lines, then approves the change or asks for fixes.
 
 A problem in step 2 or 3 goes back to the worker, twice at most. In the end this program merges the
 change, or asks the owner on the pull request. Without a pull request, the run fails and opens an
 issue, unless the task offers to end with `Nothing to do:` or was a list of errors from production
-(triage.py), which the worker decides about one by one. docs/factory_agent.md has the picture.
+(helpers/triage.py), which the worker decides about one by one. docs/factory_agent.md has the picture.
 
-The agents (agents.py) run in the cloud of a platform, such as Anthropic's (claude.py), and each one
+The agents (agents/) run in the cloud of a platform, such as Anthropic's (platforms/), and each one
 is its own bot on GitHub. This program runs in GitHub Actions. It holds the keys of both bots, so it
 never runs what an agent wrote.
 """
@@ -25,18 +25,14 @@ import re
 import sys
 import textwrap
 
-import claude
-import claude_gha
-import codex
-import github
-import lockfiles
-import needs_help
 import scorecard
-import screenshots
-import triage
-from agents import DONE, Bot, Platform, worker_keys
-from checks import Problem, check_change, check_tests, shortened
-from settings import SETTINGS, FactoryError
+from helpers import github, needs_help, screenshots, triage
+from helpers.bots import Bot
+from helpers.settings import SETTINGS, FactoryError
+from platforms import claude, claude_gha, codex
+from platforms.common import DONE, Platform, worker_keys
+from rules import lockfiles
+from rules.checks import Problem, check_change, check_tests, shortened
 
 # What can run an agent. The settings name one of these for the worker and one for the reviewer.
 PLATFORMS = {"claude": claude.Agent, "claude-gha": claude_gha.Agent, "codex": codex.Agent}
