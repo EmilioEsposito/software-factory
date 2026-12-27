@@ -20,7 +20,6 @@ from settings import SETTINGS
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(factory_agent.__file__).parent
 LANES = (
-    "attach_screenshots",
     "dependency_factory",
     "factory_agent",
     "issue_task",
@@ -96,7 +95,7 @@ def test_the_caller_can_prepare_only_the_jobs_that_need_it(name):
     assert prepares == [f"sh .github/software-factory/prepare.sh {name}"] * needs_it
 
 
-@pytest.mark.parametrize("lane", LANES)
+@pytest.mark.parametrize("lane", [*LANES, "attach_screenshots"])
 def test_a_program_starts_without_any_package(lane):
     """Two jobs install none, and the agents' job still has to report that it could not."""
     start = f"import sys; sys.path.insert(0, {str(SOURCE)!r}); import {lane}"
@@ -148,7 +147,7 @@ def test_updates_keep_write_access_away_from_package_managers():
 
 
 def test_the_job_that_holds_the_keys():
-    (job,) = SHARED["factory_agent"]["jobs"].values()
+    job = SHARED["factory_agent"]["jobs"]["task"]
     assert job["if"].startswith("github.ref == 'refs/heads/main' && ")
     apps = {"FACTORY_APP_CLIENT_ID", "REVIEWER_APP_CLIENT_ID"}
     assert all(f"vars.{name} != ''" in job["if"] for name in apps)
@@ -191,14 +190,14 @@ def test_the_errors_have_a_key_of_their_own():
 
 
 def test_the_job_that_attaches_screenshots_runs_nothing_else():
-    (job,) = SHARED["attach_screenshots"]["jobs"].values()
+    job = SHARED["factory_agent"]["jobs"]["screenshots"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
     runs = [step["run"] for step in job["steps"] if "run" in step]
     assert runs == ["python ../factory/src/attach_screenshots.py"]
-    # It starts after the workflow with this name.
-    started = {"workflows": [caller("factory_agent")["name"]], "types": ["completed"]}
-    assert caller("attach_screenshots")["on"] == {"workflow_run": started}
+    # Also after a task that failed, but not when the agents are off, or on another branch.
+    assert job["needs"] == "task"
+    assert job["if"] == "${{ always() && needs.task.result != 'skipped' }}"
 
 
 def test_only_the_label_gives_an_issue_to_the_agents():
@@ -217,6 +216,17 @@ def test_only_the_label_gives_an_issue_to_the_agents():
 def test_githubs_list_shows_the_factorys_workflows_together(lane):
     assert caller(lane)["name"] == SHARED[lane]["name"]
     assert SHARED[lane]["name"].startswith("factory-")
+
+
+def test_the_picture_in_the_readme_is_current():
+    """It is drawn by hand, so nothing else notices a new name or time."""
+    picture = (WORKFLOWS.parents[1] / "docs/workflows.svg").read_text()
+    for lane in LANES:
+        config = caller(lane)
+        assert f">{config['name']}</text>" in picture
+        for start in config["on"].get("schedule", []):
+            minute, hour, *_ = start["cron"].split()
+            assert f"{int(hour):02}:{int(minute):02}" in picture
 
 
 @pytest.mark.parametrize("lane", LANES)
@@ -255,7 +265,7 @@ def test_the_example_leaves_only_version_files_to_the_bots():
 
 
 def test_what_a_person_can_type_is_the_same_in_both_files():
-    for lane in set(LANES) - {"attach_screenshots", "issue_task"}:  # an event starts them
+    for lane in set(LANES) - {"issue_task"}:  # an event starts it
         typed = caller(lane)["on"]["workflow_dispatch"]["inputs"]
         needs = SHARED[lane]["on"]["workflow_call"]["inputs"]
         assert typed == {name: needs[name] for name in typed}

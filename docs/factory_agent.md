@@ -128,13 +128,13 @@ replace the old.
 - They stay for good, so that an old pull request keeps its proof. Nothing in the factory deletes them, and
   no cleanup may delete a reference under `refs/screenshots/`: GitHub can drop the pictures without it.
   They do count toward the size of the repository on GitHub.
-- GitHub's phone app cannot load them from a private repository. If yours is one, copy
-  [attach_screenshots.yml](../example/.github/workflows/attach_screenshots.yml). Once a task is over,
-  [its program](../src/attach_screenshots.py) shows a second copy as attachments of GitHub, which the app
-  can load, and which plays a video. GitHub gives the bots no permit for that, only the token of a
-  workflow that can write code and pull requests. So this job is apart from the agents and runs nothing
-  that they wrote. It uses a [preview of GitHub](https://github.com/github/gh-pr-artifact). If that
-  changes, the job fails, and the pull request keeps showing the files in the repository.
+- GitHub's phone app cannot load them from a private repository, and no pull request plays a video from
+  one of its files. So once a task is over, [a program](../src/attach_screenshots.py) shows a second copy
+  as attachments of GitHub. GitHub gives the bots no permit for that, only the token of a workflow that
+  can write code and pull requests. So this is a job of its own, `screenshots`, apart from the agents. It
+  runs nothing that they wrote, and the job of the agents gets no such token. It uses a
+  [preview of GitHub](https://github.com/github/gh-pr-artifact). If that changes, the job fails, and
+  the pull request keeps showing the files in the repository.
 - Everybody who can read the repository can see them. A picture, a `.gif` and an attached video show in the
   pull request.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the

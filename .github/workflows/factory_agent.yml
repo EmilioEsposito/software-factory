@@ -109,3 +109,34 @@ jobs:
           REASON: ${{ steps.task.outputs.reason }}
           GH_TOKEN: ${{ github.token }}
         run: python ../factory/src/report_failure.py
+
+  # Shows the screenshots as attachments of GitHub: docs/factory_agent.md#screenshots
+  # Its token can write code, so it is not the one of the job above, where a reviewer can run. This job
+  # starts on a machine of its own, and runs only this program and nothing that an agent wrote.
+  screenshots:
+    needs: task
+    # Also after a task that failed, because its pull request can have screenshots, too.
+    if: ${{ always() && needs.task.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # GitHub gives no permit for an attachment without it
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: repo/.python-version
+      - run: python ../factory/src/attach_screenshots.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
