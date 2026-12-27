@@ -46,6 +46,10 @@ that tests and AI reviewers check, because a person who approves everything only
   The architecture is open, and the owner may have opinions on it, so ask before designing or trying it.
   Claude's suggestions so far: a test copy of the app, a test sign-in, at most five findings that the
   agent could reproduce, and one trial by hand first.
+- **Moving keys from 1Password Environments to vaults.** Claude strongly recommends it. The owner has not
+  committed to it and wants more discussion first, so don't start on it. Vault items should be editable
+  in 1Password's phone app, and each service account would read one small vault. Still open: whether
+  editing on a phone works well enough, and whether it changes the line on the laptop under "Not planned".
 
 ## Not planned
 
