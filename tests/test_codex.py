@@ -18,7 +18,7 @@ from openai.types.beta.agents.environments import file_create_params
 from openai.types.beta.agents.sessions import event_create_params
 from openai.types.beta.agents.vaults import credential_create_params
 from pydantic import TypeAdapter
-from test_run_task import (  # noqa: F401 - the fixtures
+from test_agent_task import (  # noqa: F401 - the fixtures
     BRANCH,
     PULL,
     REVIEWER,
@@ -33,10 +33,10 @@ from test_run_task import (  # noqa: F401 - the fixtures
 )
 from typing_extensions import is_typeddict
 
-import run_task
-from helpers import screenshots
-from helpers.settings import SETTINGS, FactoryError
-from platforms import claude, codex
+from light_factory import agent_task
+from light_factory.helpers import screenshots
+from light_factory.platforms import claude, codex
+from shared.settings import SETTINGS, FactoryError
 
 SHAPES = {  # what OpenAI's own package says about each body
     "/agents/sessions": session_create_params.SessionCreateParamsNonStreaming,
@@ -173,7 +173,7 @@ def openai(monkeypatch, cloud, hub):  # noqa: F811
 
 
 def test_a_reviewer_on_codex_can_approve_a_change(openai, hub, cloud, capsys):  # noqa: F811
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert len(hub.merges) == 1 and len(cloud.sent("/v1/sessions")) == 1
     (exchange, *_) = openai.exchanges
     assert exchange["subject_token"] == "who-i-am for https://api.openai.com/v1"
@@ -197,12 +197,12 @@ def test_a_session_that_cannot_expire_is_deleted(openai, hub, monkeypatch):  # n
         return known(method, path, body)
 
     monkeypatch.setattr(openai, "answer", answer)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert "/agents/sessions/session_1" in openai.deleted()
 
 
 def test_the_reviewer_can_do_as_little_as_on_claude(openai, hub, cloud):  # noqa: F811
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     session, (credential,) = openai.created(), openai.sent("/vaults/vault_1/credentials")
     # The rest of the worker's $5, and OpenAI stops the agent there.
     assert session["spend_control"] == {"limit": 400}
@@ -233,7 +233,7 @@ def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, d
     monkeypatch.setattr(codex, "DEPTH", depth)
     # Git ignores the depth for a folder, but not for an address.
     hub.git("remote", "set-url", "origin", hub.origin.as_uri(), cwd=hub.checkout)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     place = openai.created()["environment"]
     (file,) = place["files"]
     assert file == {"type": "file_id", "file_id": "file_1", "path": f"{codex.COPY}.tar"}
@@ -272,7 +272,7 @@ def test_the_container_gets_the_repository(openai, hub, tmp_path, monkeypatch, d
 def test_the_owner_decides_when_the_reviewer_stops_early(openai, hub, look, turn, why):  # noqa: F811
     openai.act, openai.looks, openai.turns = lambda text: None, [look], [turn]
     openai.container = "failed"
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     why = why or "session_budget_exceeded"
     assert f"- the reviewer submitted no review ({why}): I say why.\n" in asked_owner(hub)
 
@@ -280,7 +280,7 @@ def test_the_owner_decides_when_the_reviewer_stops_early(openai, hub, look, turn
 def test_a_session_without_a_turn_is_not_done(openai, hub):  # noqa: F811
     """Until its container is ready, a session is idle, as it is after its work."""
     openai.turns = [{}, {"status": "queued"}, {"status": "in_progress"}, {"status": "completed"}]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert len(openai.turns) == 1 and len(hub.merges) == 1
 
 
@@ -288,7 +288,7 @@ def test_a_call_that_needs_a_person_is_refused(openai, hub):  # noqa: F811
     asks = {"type": "mcp_approval_request", "request_id": "one"}
     openai.looks = [{"status": "requires_action", "required_actions": [asks]}, {}]
     openai.turns = [{"status": "waiting"}, {"status": "completed"}]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     ((answer,),) = [body["events"] for body in openai.sent("/agents/sessions/session_1/events")]
     assert (answer["request_id"], answer["response"]["decision"]) == ("one", "deny")
 
@@ -296,7 +296,7 @@ def test_a_call_that_needs_a_person_is_refused(openai, hub):  # noqa: F811
 def test_a_reviewer_that_takes_too_long_is_stopped(openai, hub, monkeypatch):  # noqa: F811
     monkeypatch.setattr(codex, "MAX_MINUTES", 0)
     openai.act = lambda text: None
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     (body,) = openai.sent("/agents/sessions/session_1/events")
     assert body == {"events": [{"type": "agent.session.input.cancel"}]}
     assert "time ran out" in asked_owner(hub)
@@ -312,7 +312,7 @@ def test_the_tokens_show_the_cost_when_openai_does_not(openai, hub, capsys, cons
         "output_tokens_details": {"reasoning_tokens": 500},
         "total_tokens": 441_000,
     }
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert f"The reviewer stopped: done. Cost: ${cost}" in capsys.readouterr().out
 
 
@@ -320,7 +320,7 @@ def test_an_unknown_cost_counts_as_all_that_was_allowed(openai, hub, cloud, caps
     """The worker then gets no more money, because the task could go over its limit."""
     openai.spend = {"consumed": None}
     openai.act = hub.submits("CHANGES_REQUESTED", ("app.py", 1, "No."))
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert "- this task has used up its $5, for the worker" in asked_owner(hub)
     assert "OpenAI does not say what the reviewer cost" in capsys.readouterr().out
 
@@ -328,7 +328,7 @@ def test_an_unknown_cost_counts_as_all_that_was_allowed(openai, hub, cloud, caps
 def test_nothing_runs_without_a_limit(openai, hub):  # noqa: F811
     openai.spend = {"consumed": None, "limit": None}
     openai.act = lambda text: None
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert "- OpenAI did not accept the limit" in asked_owner(hub)
     assert "/agents/sessions/session_1" in openai.deleted()
 
@@ -336,7 +336,7 @@ def test_nothing_runs_without_a_limit(openai, hub):  # noqa: F811
 @pytest.mark.parametrize("missing", codex.Agent.NEEDS)
 def test_a_missing_variable_stops_the_task_first(openai, hub, cloud, monkeypatch, missing):  # noqa: F811
     monkeypatch.setenv(missing, "")
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert why_it_failed() == f"'codex' needs these from the repository on GitHub: {missing}"
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 
@@ -346,7 +346,7 @@ def test_a_missing_variable_stops_the_task_first(openai, hub, cloud, monkeypatch
 )
 def test_the_settings_can_name_the_model(openai, hub, monkeypatch, setting, model):  # noqa: F811
     monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert openai.created()["agent"]["model"] == model
 
 
@@ -469,7 +469,7 @@ def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa:
         return [OPENS]
 
     worker.works = [work]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert len(hub.merges) == 1
     (pull,) = hub.pulls
     assert (pull["title"], pull["body"], pull["branch"]) == (TITLE, "It moves.", BRANCH)
@@ -519,7 +519,7 @@ def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, 
         "notes.png": b"\x89PNG\r\n\x1a\n3",
     }
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     body = hub.pulls[0]["body"]
     assert body.startswith("It moves.")
     assert "abc/page-before.png?raw" in body and "abc/page-after.png?raw" in body
@@ -529,7 +529,7 @@ def test_the_screenshots_of_a_worker_on_codex_get_into_the_pull_request(worker, 
 
 def test_openai_gets_no_token_for_the_worker(worker, hub, cloud):  # noqa: F811
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert worker.sent("/vaults/vault_1/credentials") == []
     assert "token-" not in json.dumps(worker.requests)
     # One to push, and one that can open the pull request.
@@ -558,7 +558,7 @@ def test_a_fix_starts_from_what_is_new_on_github(worker, hub, cloud):  # noqa: F
 
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS], fix]
     cloud.turns["reviewer"] = [reviews, hub.submits("APPROVED")]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert "Say why." in worker.told[1] and len(hub.pulls) == 1
     assert hub.replies == [("repos/owner/repo/pulls/9/comments/500/replies", "Done.")]
     assert len(hub.tested) == 2 and len(hub.merges) == 1
@@ -576,7 +576,7 @@ def test_a_fix_without_news_needs_no_file(worker, hub, cloud):  # noqa: F811
         hub.submits("CHANGES_REQUESTED", ("app.py", 1, "Say why.")),
         hub.submits("APPROVED"),
     ]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert worker.sent("/agents/environments/environment_1/files") == []
     assert worker.told[1].startswith("The reviewer asks for changes.")
 
@@ -590,7 +590,7 @@ def test_the_container_refuses_other_branches_and_lost_commits(worker, hub):  # 
         return [OPENS]
 
     worker.works = [work]
-    assert run_task.main() == 0 and len(hub.merges) == 1
+    assert agent_task.main() == 0 and len(hub.merges) == 1
 
 
 def test_a_container_without_those_hooks_changes_only_its_branches(worker, hub, cloud):  # noqa: F811
@@ -611,13 +611,13 @@ def test_a_container_without_those_hooks_changes_only_its_branches(worker, hub, 
         hub.submits("APPROVED")(text)
 
     worker.works, cloud.turns["reviewer"] = [work], [look]
-    assert run_task.main() == 0 and len(hub.merges) == 1
+    assert agent_task.main() == 0 and len(hub.merges) == 1
 
 
 def test_the_owner_hears_why_nothing_reached_github(worker, hub):  # noqa: F811
     other = {**OPENS, "arguments": {**OPENS["arguments"], "branch": "factory-agent/other"}}
     worker.works = [lambda text: worker.commit(UPGRADE) or [other]]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert "its work did not get to GitHub: nothing arrived for" in why_it_failed()
     assert f"OpenAI published: {codex.OUTPUT}" in why_it_failed()
 
@@ -639,7 +639,7 @@ def test_a_worker_that_deleted_its_commits_writes_them_again(worker, hub):  # no
 
     worker.answer = answer
     worker.works = [work, again]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert len(hub.merges) == 1 and len(hub.pulls) == 1
 
 
@@ -652,7 +652,7 @@ def test_what_a_worker_had_pushed_at_its_limit_gets_to_github(worker, hub):  # n
         worker.sh(re.search(r"```bash\n(.*)\n```", text)[1])
 
     worker.works = [work, again]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert hub.git("show", f"{BRANCH}:package.json") == UPGRADE["package.json"].strip()
     first, _ = worker.sent("/agents/sessions/session_1")
     assert first == {"spend_control": {"limit": 525}}
@@ -660,26 +660,26 @@ def test_what_a_worker_had_pushed_at_its_limit_gets_to_github(worker, hub):  # n
 
 def test_a_worker_that_pushed_nothing_before_it_was_stopped_is_left_alone(worker, hub):  # noqa: F811
     worker.works = [lambda text: setattr(worker, "stopped", {"status": "budget_reached"})]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert len(worker.told) == 1
 
 
 def test_the_worker_hears_that_its_push_left_nothing(worker, hub):  # noqa: F811
     worker.works = [lambda text: [OPENS]]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     (result,) = worker.results
     assert not result["success"] and "your push did not write" in result["error"]
 
 
 def test_a_broken_file_from_the_worker_stops_the_task(worker, hub):  # noqa: F811
     worker.works = [lambda text: worker.path(codex.OUTPUT).write_text("no bundle") and [OPENS]]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert "its work did not get to GitHub" in why_it_failed() and hub.pulls == []
 
 
 def test_a_worker_can_stop_without_a_change(worker, hub):  # noqa: F811
     worker.works = [lambda text: None]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert why_it_failed() == "no pull request (done): I say why."
 
 
@@ -694,7 +694,7 @@ def test_a_worker_can_stop_without_a_change(worker, hub):  # noqa: F811
 )
 def test_a_wrong_call_gets_an_error(worker, hub, wrong):  # noqa: F811
     worker.works = [lambda text: [wrong]]
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     ((result,),) = [worker.results]
     assert result["success"] is False and result["error"]
     assert [words for words in hub.calls if words[0] == "worker"] == []
@@ -703,9 +703,9 @@ def test_a_wrong_call_gets_an_error(worker, hub, wrong):  # noqa: F811
 def test_the_container_gets_a_stand_in_for_each_key(worker, hub, monkeypatch):  # noqa: F811
     hosts = {"SOME_KEY": ["api.some.example"]}
     monkeypatch.setattr(SETTINGS.agents, "worker_keys", hosts)
-    monkeypatch.setattr(run_task, "worker_keys", lambda token, mcps: {"SOME_KEY": "the-real-key"})
+    monkeypatch.setattr(agent_task, "worker_keys", lambda token, mcps: {"SOME_KEY": "the-real-key"})
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     (credential,) = worker.sent("/vaults/vault_1/credentials")
     assert credential["auth"] == {
         "type": "environment_variable",
@@ -727,9 +727,9 @@ def test_the_worker_can_look_up_documentation_without_seeing_the_key(
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
     asked = []
     keys = {"CONTEXT7_API_KEY": "the-real-key"}
-    monkeypatch.setattr(run_task, "worker_keys", lambda token, mcps: asked.append(mcps) or keys)
+    monkeypatch.setattr(agent_task, "worker_keys", lambda token, mcps: asked.append(mcps) or keys)
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert asked == [["CONTEXT7_API_KEY"]]
     (credential,) = worker.sent("/vaults/vault_1/credentials")
     url = "https://mcp.context7.com/mcp"

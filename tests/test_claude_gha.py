@@ -10,7 +10,7 @@ import tarfile
 import zipfile
 
 import pytest
-from test_run_task import (  # noqa: F401 - the fixtures
+from test_agent_task import (  # noqa: F401 - the fixtures
     REVIEWER,
     UPGRADE,
     asked_owner,
@@ -21,11 +21,11 @@ from test_run_task import (  # noqa: F401 - the fixtures
     why_it_failed,
 )
 
-import run_task
-from helpers import github, packages
-from helpers.settings import SETTINGS, FactoryError
-from platforms import claude, claude_gha
-from rules import lockfiles
+from light_factory import agent_task
+from light_factory.helpers import packages
+from light_factory.platforms import claude, claude_gha
+from shared import github, lockfiles
+from shared.settings import SETTINGS, FactoryError
 
 FINE = {"event": "APPROVE", "body": "I read it.", "comments": []}
 # Writes down what it got, keeps what it could read, and answers.
@@ -112,7 +112,7 @@ def reviewer(cloud, hub, monkeypatch, tmp_path):  # noqa: F811
 
 
 def test_a_reviewer_on_the_plan_can_approve_a_change(reviewer, hub, cloud, capsys):  # noqa: F811
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert len(hub.merges) == 1 and len(cloud.sent("/v1/sessions")) == 1, "only the worker"
     (sent,) = reviewer.sent
     assert (sent["event"], sent["body"], sent["comments"]) == ("APPROVE", "I read it.", [])
@@ -123,7 +123,7 @@ def test_a_reviewer_on_the_plan_can_approve_a_change(reviewer, hub, cloud, capsy
 
 
 def test_the_reviewer_can_only_read(reviewer):
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     got = reviewer.got()
     words = got["words"]
     assert "--restricted" in words and "--strict-mcp-config" in words
@@ -146,7 +146,7 @@ def test_the_reviewer_can_only_read(reviewer):
 )
 def test_the_settings_can_name_the_model(reviewer, monkeypatch, setting, model):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     words = reviewer.got()["words"]
     assert words[words.index("--model") + 1] == model
 
@@ -159,12 +159,12 @@ def test_no_other_command_sees_the_token(reviewer, monkeypatch):
         return reviewer.run(*command, **options)
 
     monkeypatch.setattr(github, "run", run)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert seen and not any(seen)
 
 
 def test_it_gets_both_sides_and_the_packages(reviewer):
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert '"webby": "^1.4.1"' in reviewer.read("main/package.json")
     assert '"webby": "^2.0.0"' in reviewer.read("change/package.json")
     assert '+  "devDependencies": {"webby": "^2.0.0"}' in reviewer.read("change.diff")
@@ -181,7 +181,7 @@ def test_a_link_in_the_repository_leads_nowhere(reviewer, hub):  # noqa: F811
     (hub.sandbox / "notes").symlink_to("/etc/hosts")
     hub.push({}, "main")
     hub.git("pull", "-q", "origin", "main", cwd=hub.checkout)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert reviewer.read("main/notes") == reviewer.read("change/notes") == "/etc/hosts"
 
 
@@ -190,7 +190,7 @@ def test_a_second_review_gets_what_is_new(reviewer, hub, cloud):  # noqa: F811
     asks = {"event": "REQUEST_CHANGES", "body": "Not yet.", "comments": [line]}
     reviewer.answers(answers(asks), answers(FINE))
     cloud.turns["worker"].append(hub.works({"app.py": "import webby.two\n"}))
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert reviewer.sent[0]["comments"] == [{**line, "side": "RIGHT"}]
     assert "Move the code too." in cloud.messages(1)[1]
     new = reviewer.read("new.diff", 1)
@@ -202,7 +202,7 @@ def test_a_line_outside_the_diff_goes_into_the_text(reviewer, hub):  # noqa: F81
     line = {"path": "gone.py", "line": 7, "body": "This is missing."}
     reviewer.answers(answers({"event": "COMMENT", "body": "Look.", "comments": [line]}))
     reviewer.refuses_lines = True
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert [len(review["comments"]) for review in reviewer.sent] == [1, 0]
     assert reviewer.sent[1]["body"] == "Look.\n\n**gone.py, line 7:** This is missing."
     assert "- the reviewer leaves it to you, and its review says why\n" in asked_owner(hub)
@@ -222,7 +222,7 @@ def test_a_line_outside_the_diff_goes_into_the_text(reviewer, hub):  # noqa: F81
 )
 def test_the_owner_decides_without_a_review(reviewer, hub, answer, why):  # noqa: F811
     reviewer.answers(answer)
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert f"- the reviewer submitted no review {why}\n" in asked_owner(hub)
     assert reviewer.sent == [] and hub.merges == []
 
@@ -230,13 +230,13 @@ def test_the_owner_decides_without_a_review(reviewer, hub, answer, why):  # noqa
 def test_a_reviewer_that_takes_too_long_is_stopped(reviewer, hub, monkeypatch):  # noqa: F811
     monkeypatch.setattr(claude_gha, "MAX_MINUTES", 0.02)
     reviewer.answers(answers(FINE, sleep=60))
-    assert run_task.main() == 0
+    assert agent_task.main() == 0
     assert "time ran out" in asked_owner(hub) and reviewer.sent == []
 
 
 def test_a_missing_token_stops_the_task_first(reviewer, cloud, monkeypatch):  # noqa: F811
     monkeypatch.setenv(claude_gha.KEY, "")
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     needs = f"'claude-gha' needs these from the repository on GitHub: {claude_gha.KEY}"
     assert why_it_failed() == needs
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
@@ -245,7 +245,7 @@ def test_a_missing_token_stops_the_task_first(reviewer, cloud, monkeypatch):  # 
 def test_it_cannot_be_the_worker(reviewer, monkeypatch):
     """A worker runs commands, and this job holds the keys of the bots."""
     monkeypatch.setattr(SETTINGS.agents, "worker", "claude-gha")
-    assert run_task.main() == 1
+    assert agent_task.main() == 1
     assert why_it_failed() == "'claude-gha' cannot run the worker yet, only the reviewer"
 
 

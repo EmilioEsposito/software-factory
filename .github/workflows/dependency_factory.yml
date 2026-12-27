@@ -81,7 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          python ../factory/src/dependency_factory.py plan --work ../work
+          python ../factory/src/dark_factory/update_dependencies.py plan --work ../work
           --packages "$PACKAGES" $ONE_AT_A_TIME
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -129,7 +129,7 @@ jobs:
           name: plan
           path: work
       - run: >-
-          python ../factory/src/dependency_factory.py resolve --work ../work
+          python ../factory/src/dark_factory/update_dependencies.py resolve --work ../work
           --min-age-days "$MIN_AGE_DAYS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -203,4 +203,4 @@ jobs:
         run: |
           git config user.name "${WORKER_SLUG}[bot]"
           git config user.email "${WORKER_SLUG}[bot]@users.noreply.github.com"
-          python ../factory/src/dependency_factory.py land --work ../work --min-age-days "$MIN_AGE_DAYS"
+          python ../factory/src/dark_factory/update_dependencies.py land --work ../work --min-age-days "$MIN_AGE_DAYS"

@@ -1,4 +1,4 @@
-"""An agent can do the same on Claude and on Codex, or src/agents/README.md says what differs.
+"""An agent can do the same on Claude and on Codex, or src/light_factory/agents/README.md says what differs.
 
 These tests see what the program asks for. They cannot see what a platform does by itself, such as what
 is in its container.
@@ -9,15 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from agents.reviewer import claude as reviewer_on_claude
-from agents.reviewer import codex as reviewer_on_codex
-from agents.worker import claude as worker_on_claude
-from agents.worker import codex as worker_on_codex
-from helpers.settings import SETTINGS
-from platforms import claude, codex
+from light_factory.agents.reviewer import claude as reviewer_on_claude
+from light_factory.agents.reviewer import codex as reviewer_on_codex
+from light_factory.agents.worker import claude as worker_on_claude
+from light_factory.agents.worker import codex as worker_on_codex
+from light_factory.platforms import claude, codex
+from shared.settings import SETTINGS
 
-LIST = Path(__file__).parents[1] / "src/agents/README.md"
-HELP = "Do the same on the other platform, or add the difference and its reason to src/agents/README.md"
+LIST = Path(__file__).parents[1] / "src/light_factory/agents/README.md"
+HELP = "Do the same on the other platform, or add the difference and its reason to src/light_factory/agents/README.md"
 # What each file of an agent says, besides what both have to say.
 ONLY_ON = {
     "claude": {"NAME", "TOOLS", "OWN_TOOLS"},  # Codex brings its tools, with no choice between them

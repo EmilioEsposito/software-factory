@@ -17,12 +17,12 @@ code cannot show, for people and for coding agents.
   all of these pull requests together, and link them.
 - If a change breaks something, revert it on `main` first and look for the cause afterwards.
 - Never rewrite the history of `main`, because a repository may still name one of its commits.
-- The tests are the only review that a routine update gets. Loosening a check in `src/rules/checks.py` or
-  `src/rules/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
+- The tests are the only review that a routine update gets. Loosening a check in `src/light_factory/checks.py` or
+  `src/shared/lockfiles.py`, or giving a job another permission or secret, needs the owner's yes first.
 - Only the owner reacts with 👍 or 👎 to a pull request of the factory or to its comments. A coding agent
   often acts on GitHub with the owner's account, so it must never react there. Nor may it comment `retry`
   on an issue "Factory needs help: …" unless the owner asked for that, because it starts an agent.
-- Editing a file in `src/agents`, also a prompt, changes what the agents do. Treat it as a change to the code.
+- Editing a file in `src/light_factory/agents`, also a prompt, changes what the agents do. Treat it as a change to the code.
 
 ## Plans
 
@@ -46,24 +46,26 @@ code cannot show, for people and for coding agents.
 
 ## Code
 
-- Every file directly in `src` is a program that a workflow, a skill or a person starts by its path. What it
-  uses goes into a folder: `agents` says what each agent is told and may use, `platforms` runs them,
-  `rules` decides what may land, and `helpers` has the rest.
+- `src/triggers` finds work for the agents, `src/dark_factory` updates packages without AI, `src/light_factory`
+  runs the agents, and `src/shared` has what they all use. The triggers and the dark factory use no AI and may
+  import nothing from the light one. They only start its workflow.
+- A workflow, a skill or a person starts each program by its path. So a program adds `src` to `sys.path` before
+  it imports from the other folders.
 - The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
-- Only the job for the agents installs packages. `attach_screenshots.py`, `dependency_factory.py`, `issue_task.py`,
-  `logfire_investigate.py` and `report_failure.py` have to work with the standard library alone, with all that they import.
-- `report_failure.py` and `src/helpers/needs_help.py` also have to work when the settings are wrong, because they tell the owner so.
-- `src/helpers/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
+- Only the job for the agents installs packages. `attach_screenshots.py`, `update_dependencies.py`, `issues.py`,
+  `errors.py` and `report_failure.py` have to work with the standard library alone, with all that they import.
+- `report_failure.py` and `src/shared/needs_help.py` also have to work when the settings are wrong, because they tell the owner so.
+- `src/light_factory/helpers/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
   1Password stay out of the program that can act as the bots. Update it with
-  `uv lock --script src/helpers/read_keys.py --upgrade`.
-- Each platform has a file in `src/platforms`, which is the only code that knows it. A new one gets another
-  file, with a class that fits `Platform` in `src/platforms/common.py`, one line in `PLATFORMS` in
-  `src/run_task.py`, and a file in the folder of each agent that can run there.
-- What an agent may use on a platform belongs in its folder in `src/agents`, not in `src/platforms`. The files
-  of one agent use the same names, so that a difference between the platforms is easy to see.
+  `uv lock --script src/light_factory/helpers/read_keys.py --upgrade`.
+- Each platform has a file in `src/light_factory/platforms`, which is the only code that knows it. A new one
+  gets another file, with a class that fits `Platform` in `common.py` there, one line in `PLATFORMS` in
+  `agent_task.py`, and a file in the folder of each agent that can run there.
+- What an agent may use on a platform belongs in its folder in `src/light_factory/agents`, not in `platforms`.
+  The files of one agent use the same names, so that a difference between the platforms is easy to see.
 - An agent should be able to do the same on Claude and on Codex, because the owner expects of one what the other
   can do. So a change to one covers the other too, or adds the difference and its reason to
-  [the list](src/agents/README.md#what-differs-between-the-platforms), and the pull request says so.
+  [the list](src/light_factory/agents/README.md#what-differs-between-the-platforms), and the pull request says so.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped
   without a word.
 

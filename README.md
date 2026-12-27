@@ -1,23 +1,23 @@
 # Software factory
 
 It fixes security alerts and production errors in my repositories, and works on the GitHub issues that
-I give the label `factory`. A script does the routine updates. For everything else, one AI agent writes
-the change and a second one reviews it. Two GitHub bots open, approve and merge the pull requests.
+I give the label `factory`. It has two parts:
 
-[This page](https://eesposito.com/systems/software-factory) explains the design with pictures.
+| | [Dark factory](src/dark_factory) | [Light factory](src/light_factory) |
+| --- | --- | --- |
+| What it does | Routine updates of packages | Everything that needs new code: bigger upgrades, production errors and issues |
+| Who writes the change | A script. **No AI is involved** | An AI agent, the worker |
+| Who reviews it | Nobody. Fixed rules and the tests decide | A second AI agent, the reviewer. Then I read it |
+| Who merges it | The script | I do. [A switch](docs/factory_agent.md#what-waits-for-the-owner) can let approved upgrades merge without me, and it is off |
+| Its main program | [update_dependencies.py](src/dark_factory/update_dependencies.py) | [agent_task.py](src/light_factory/agent_task.py) |
+| Guide | [Routine updates](docs/dependency_factory.md) | [The two agents](docs/factory_agent.md) |
 
-| Part | Starts | What it does | Who reviews the change |
-| --- | --- | --- | --- |
-| [Dependency factory](docs/dependency_factory.md) | Every day, on open Dependabot alerts | Raises the version, checks each package against npm or PyPI, and merges when the tests pass. No AI is involved | Nobody. Fixed rules and the tests decide |
-| [Factory agent](docs/factory_agent.md) | On a task, from one of the other three or from a person | An AI agent opens a pull request, and the tests run | A second AI agent, and the owner for anything but new versions |
-| [A task from an issue](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own | Gives the agent that issue | The same |
-| [Errors from production](docs/logfire_investigate.md) | Twice a day, on errors in Logfire | Gives the agent the errors that are not settled yet, as facts without their text. It decides what to fix first | The same |
+[This page](https://eesposito.com/systems/software-factory) explains the design with pictures, in the same
+words.
 
 ## How the workflows fit together
 
-Three workflows look for work, and each hands it to the same one, `factory-agent`:
-
-<img src="docs/workflows.svg" width="480" alt="factory-dependencies, factory-errors, factory-issues or a person start factory-agent, which ends with a pull request. The table below says the same.">
+<img src="docs/workflows.svg" width="480" alt="Triggers: a person, an issue, an error in production or a security alert. The alert goes to the dark factory, where factory-dependencies merges routine updates without AI. The others, and upgrades that need new code, go to the light factory, where factory-agent ends with a pull request for the owner. The table below says the same.">
 
 | Workflow | Starts | Passes on |
 | --- | --- | --- |
@@ -77,40 +77,36 @@ in its workflows.
 
 ## What is where
 
-Start with [the agents](src/agents). That folder has what each one is told and may use, on Claude and on
-Codex. Anthropic's console shows a copy, which each run overwrites.
-
 ```text
 src
-├── dependency_factory.py     factory-dependencies: picks, makes and merges the routine updates
-├── run_task.py               factory-agent: takes one task from its first message to the merge
-├── issue_task.py             factory-issues: gives an issue to the agent, if the owner wrote it
-├── logfire_investigate.py    factory-errors: finds the errors for the agent
+├── triggers                      WHAT STARTS A TASK FOR THE AGENTS
+│   ├── errors.py                 factory-errors: new errors in production
+│   └── issues.py                 factory-issues: a label or a comment of the owner
 │
-├── attach_screenshots.py     the last steps of factory-agent
-├── report_failure.py
-├── lessons.py                the weekly jobs
-├── risk.py
-├── scorecard.py
+├── dark_factory                  A SCRIPT, NO AI
+│   └── update_dependencies.py    factory-dependencies: sorts the alerts, updates, tests and merges
 │
-├── agents                    what each agent is told and may use
-│   ├── worker                its prompt, and a file for each platform
-│   ├── reviewer
-│   └── risk_rater
-├── platforms                 how Claude, Codex and claude-gha run an agent
-├── rules                     what may land, and what waits for the owner
-└── helpers                   what the programs share
+├── light_factory                 AI AGENTS, AND A PERSON READS THE CHANGE
+│   ├── agent_task.py             factory-agent: takes one task from its first message to the merge
+│   ├── attach_screenshots.py     the last steps of factory-agent
+│   ├── report_failure.py
+│   ├── checks.py                 what an agent may change, and what waits for the owner
+│   ├── agents                    what each agent is told and may use, on Claude and on Codex
+│   ├── platforms                 how Claude, Codex and claude-gha run an agent
+│   └── helpers                   the bots, screenshots, packages, and keys from 1Password
+│
+├── weekly                        how both factories did, and what to learn from it
+└── shared                        what both factories use
+    ├── lockfiles.py              the rules for a package: checks each one against npm or PyPI
+    └── ...                       GitHub, the settings, and the issues for the owner
 ```
 
-**Every file directly in `src` is a program.** The first four are the ones of the four workflows. The folders
-have what the programs use:
-
-| Folder | What is in it |
-| --- | --- |
-| [agents](src/agents) | [An overview](src/agents/README.md), the prompts, and each agent's tools and subagents on each platform |
-| [platforms](src/platforms) | [claude.py](src/platforms/claude.py) for Claude Managed Agents, [codex.py](src/platforms/codex.py), [claude_gha.py](src/platforms/claude_gha.py) for Claude Code in the job itself, and [common.py](src/platforms/common.py) with what they share |
-| [rules](src/rules) | [checks.py](src/rules/checks.py) decides what an agent may change. [lockfiles.py](src/rules/lockfiles.py) checks each package against npm or PyPI |
-| [helpers](src/helpers) | GitHub, the bots, the settings, the issues for the owner, screenshots, packages, and the keys from 1Password |
+- **A trigger** finds work and starts a task. It uses no AI. A person can also start one by hand.
+- **The dark factory** is one program and `shared/lockfiles.py`, which checks the updates of the agents, too.
+  It finds its own work, because its three steps share one plan: `plan` sorts the alerts, `resolve` raises the
+  versions, and `land` tests and merges. A test makes sure that it uses nothing from the light factory.
+- **[The agents](src/light_factory/agents)** have an overview with the prompt, tools and subagents of each one.
+  Anthropic's console shows a copy, which each run overwrites.
 
 Around the code:
 

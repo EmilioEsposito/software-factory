@@ -17,10 +17,10 @@ that one like any other. The aim is that the owner never has to say the same thi
 The owner only writes. One comment can hold praise, a nit and a critique at once, and the weekly run
 takes it apart.
 
-[lessons.py](../src/lessons.py) lists what is new. It changes nothing and uses no AI:
+[lessons.py](../src/weekly/lessons.py) lists what is new. It changes nothing and uses no AI:
 
 ```bash
-python ../software-factory/src/lessons.py
+python ../software-factory/src/weekly/lessons.py
 ```
 
 It reads only the factory's own pull requests, and leaves out what Claude Code signed, because a

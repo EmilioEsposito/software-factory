@@ -5,9 +5,9 @@ import re
 
 import pytest
 
-import risk
-from helpers import github
-from helpers.settings import FactoryError
+from shared import github
+from shared.settings import FactoryError
+from weekly import risk
 
 RATING = {
     **{
