@@ -17,20 +17,20 @@ words.
 
 ## How the workflows fit together
 
-<img src="docs/workflows.svg" width="480" alt="Triggers: a person, an issue, an error in production or a security alert. factory-dependencies sorts the alerts and merges the routine updates in the dark factory, without AI. The others, and upgrades that need new code, go to the light factory, where factory-agent ends with a pull request for the owner. The table below says the same.">
+<img src="docs/workflows.svg" width="480" alt="Triggers: a person, an issue, an error in production or a security alert. factory-dependencies sorts the alerts and merges the routine updates in the dark factory, without AI. The others, and upgrades that need new code, go to the light factory, where factory-agent-task ends with a pull request for the owner. The table below says the same.">
 
 | Workflow | Starts | Passes on |
 | --- | --- | --- |
 | [factory-dependencies](docs/dependency_factory.md) | Every day at 09:37 UTC, or by hand | At most one upgrade per run to the agent. If a group of updates fails the tests, it starts itself again to try each one alone |
 | [factory-errors](docs/logfire_investigate.md) | Every day at 13:00 and 22:30 UTC, or by hand | As one task, only the errors that the issue "Errors from production" does not call settled. If there are none, it starts no agent. The agent picks what to fix first |
 | [factory-issues](docs/issue_task.md) | When the owner puts the label `factory` on an issue of their own, or [comments `retry`](docs/needs_help.md) where the factory needs help | The title and the text of the issue, or the stuck task with the owner's words |
-| [factory-agent](docs/factory_agent.md) | Only when one of these three or a person starts it. It has no schedule | A pull request, with [screenshots](docs/factory_agent.md#screenshots) of a visible change. [Its own picture](docs/factory_agent.md) shows how the two agents work on it |
+| [factory-agent-task](docs/factory_agent.md) | Only when one of these three or a person starts it. It has no schedule | A pull request, with [screenshots](docs/factory_agent.md#screenshots) of a visible change. [Its own picture](docs/factory_agent.md) shows how the two agents work on it |
 
 - **What the agent gets** is always just a title and a task in words. The other workflows share no files
   or keys with it.
 - **An issue is the memory for errors.** Logfire shows the same errors for days, also those that are
   fixed. So `factory-errors` first reads the issue "Errors from production", leaves out what is settled,
-  and notes there what it hands over. When that task ends, a program in `factory-agent` writes the
+  and notes there what it hands over. When that task ends, a program in `factory-agent-task` writes the
   agent's decision on each error into the issue. A settled error is handed over again only
   [if it comes back](docs/logfire_investigate.md#what-it-decides).
 - **What waits for the owner is assigned to them.** That is a pull request, or an issue "Factory needs
@@ -59,7 +59,7 @@ your repository
     │   └── prepare.sh                what a job needs before it installs packages
     └── workflows
         ├── factory-dependencies.yml   "factory-dependencies"
-        ├── factory-agent-task.yml     "factory-agent"
+        ├── factory-agent-task.yml     "factory-agent-task"
         ├── factory-issues.yml         "factory-issues"
         └── factory-errors.yml         "factory-errors"
 ```
@@ -88,8 +88,8 @@ src
 │   └── update_dependencies.py    the next jobs of factory-dependencies: update, test and merge
 │
 ├── light_factory                 AI AGENTS, AND A PERSON READS THE CHANGE
-│   ├── agent_task.py             factory-agent: takes one task from its first message to the merge
-│   ├── attach_screenshots.py     the last steps of factory-agent
+│   ├── agent_task.py             factory-agent-task: takes one task from its first message to the merge
+│   ├── attach_screenshots.py     the last steps of factory-agent-task
 │   ├── report_failure.py
 │   ├── checks.py                 what an agent may change, and what waits for the owner
 │   ├── agents                    what each agent is told and may use, on Claude and on Codex

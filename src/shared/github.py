@@ -13,10 +13,11 @@ from pathlib import Path
 from shared import settings
 from shared.settings import FactoryError
 
-# The workflows that a program starts or looks up, each with the name that its file had before. A
-# repository can still have the old one, and GitHub keeps the old runs under the old name.
+# The workflows that a program starts or looks up.
 AGENT, UPDATES = "factory-agent-task.yml", "factory-dependencies.yml"
-BEFORE = {AGENT: "factory_agent.yml", UPDATES: "dependency_factory.yml"}
+# GitHub keeps the runs from before 2026-12-28 under the name that the file had then. The scorecard
+# reads the last 90 days, so this can go in April 2027.
+AGENT_BEFORE = "factory_agent.yml"
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
 FULL = f"{MAX_PULLS} pull requests of the agents are open, which is the limit"
 # GitHub ended these runs before their first job, for example because the agents were switched off.
@@ -176,20 +177,15 @@ def watch_main(repo: str, pull: str, sha: str) -> None:
 # --- The factory's workflows ------------------------------------------------
 
 
-def file_of(workflow: str) -> str:
-    """The name of its file in this repository."""
-    return workflow if Path(".github/workflows", workflow).exists() else BEFORE[workflow]
-
-
 def link_to(repo: str, workflow: str) -> str:
     """The page with its runs."""
-    return f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{file_of(workflow)}"
+    return f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{workflow}"
 
 
-def under_both_names(workflow: str, ask) -> list[dict]:
-    """What `ask` finds for each name that GitHub knows. One of them has to exist."""
+def agent_runs(ask) -> list[dict]:
+    """What `ask` finds for each name of the agents' workflow that GitHub knows here."""
     found, unknown = [], []
-    for name in (workflow, BEFORE[workflow]):
+    for name in (AGENT, AGENT_BEFORE):
         try:
             found += ask(name)
         except FactoryError as error:
@@ -217,7 +213,7 @@ def agents_now(repo: str) -> tuple[set[str], bool, list[str]]:
     recent = ("--event", "workflow_dispatch", "--created", f">={since}")
     fields = ("--json", "displayTitle,status,conclusion", "--limit", "100")
     listing = ("gh", "run", "list", "--repo", repo, *recent, *fields, "--workflow")
-    runs = under_both_names(AGENT, lambda name: json.loads(run(*listing, name)))
+    runs = agent_runs(lambda name: json.loads(run(*listing, name)))
     fields = ("--json", "title,headRefName,isCrossRepository", "--limit", "100")
     pulls = [
         pull["title"]
@@ -257,4 +253,4 @@ def start_agent(repo: str, title: str, task: str, model: str = "") -> None:
     texts = ("-f", f"title={title}", "-f", f"task={task}")
     if model:  # Only then, because an older copy of the workflow does not know it.
         texts += ("-f", f"model={model}")
-    run("gh", "workflow", "run", file_of(AGENT), "--repo", repo, "--ref", "main", *texts)
+    run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)

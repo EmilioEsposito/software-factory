@@ -147,7 +147,7 @@ def read_runs(repo: str) -> list[dict]:
 
     runs = [
         run
-        for run in github.under_both_names(github.AGENT, listing)
+        for run in github.agent_runs(listing)
         if run["status"] == "completed" and run["conclusion"] not in github.NEVER_RAN
     ]
     return [one for tries in at_once(read_run, runs) for one in tries]

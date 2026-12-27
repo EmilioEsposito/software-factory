@@ -160,8 +160,7 @@ def start_run(repo: str, packages: list[str], min_age_days: int) -> None:
         "min_age_days": min_age_days,
     }
     fields = [part for key, value in inputs.items() for part in ("-f", f"{key}={value}")]
-    file = github.file_of(github.UPDATES)
-    github.run("gh", "workflow", "run", file, "--repo", repo, "--ref", "main", *fields)
+    github.run("gh", "workflow", "run", github.UPDATES, "--repo", repo, "--ref", "main", *fields)
 
 
 def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) -> str:

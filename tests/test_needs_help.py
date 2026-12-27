@@ -279,28 +279,20 @@ def test_a_merged_task_does_not_start_again(hub):
     assert "nothing to try again" in hub.answers("retry") and len(hub.started) == 1
 
 
-def test_a_repository_can_still_have_the_old_names(monkeypatch, tmp_path):
-    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
-    new = github.link_to(REPO, github.AGENT)
-    assert new.endswith("/actions/workflows/factory-agent-task.yml")
-    monkeypatch.chdir(tmp_path)
-    assert github.link_to(REPO, github.AGENT).endswith("/actions/workflows/factory_agent.yml")
-
-
 def test_the_runs_under_the_old_name_still_count():
     def ask(name):
         if name in unknown:
             raise FactoryError("`gh run list` failed: HTTP 404: Not Found")
         return [name]
 
-    old = github.BEFORE[github.AGENT]
+    old = github.AGENT_BEFORE
     unknown = []
-    assert github.under_both_names(github.AGENT, ask) == [github.AGENT, old]
+    assert github.agent_runs(ask) == [github.AGENT, old]
     unknown = [old]
-    assert github.under_both_names(github.AGENT, ask) == [github.AGENT]
+    assert github.agent_runs(ask) == [github.AGENT]
     unknown = [github.AGENT, old]
     with pytest.raises(FactoryError):  # An empty list would mean that no agent is at work.
-        github.under_both_names(github.AGENT, ask)
+        github.agent_runs(ask)
 
 
 def test_no_other_error_is_taken_for_an_unknown_name():
@@ -308,4 +300,4 @@ def test_no_other_error_is_taken_for_an_unknown_name():
         raise FactoryError("`gh run list` failed: HTTP 502")
 
     with pytest.raises(FactoryError, match="502"):
-        github.under_both_names(github.AGENT, ask)
+        github.agent_runs(ask)
