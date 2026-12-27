@@ -1,5 +1,5 @@
-"""What finds work for the light factory, and starts a task with it. No AI is involved here.
+"""What finds work, and hands it to one of the two factories. No AI is involved here.
 
-A person can start one by hand, too. The dark factory finds its own work: `plan` in
-../dark_factory/update_dependencies.py sorts the security alerts.
+`dependencies.py` gives the dark factory its updates. The light factory gets tasks from all three, and
+a person can start one by hand, too.
 """

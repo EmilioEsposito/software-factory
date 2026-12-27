@@ -60,14 +60,15 @@ This describes the result. How to get there is your judgment.
 
 ## Code
 
-- `src/triggers` finds work for the agents, `src/dark_factory` updates packages without AI, `src/light_factory`
+- `src/triggers` finds work, `src/dark_factory` updates packages without AI, `src/light_factory`
   runs the agents, and `src/shared` has what they all use. The triggers and the dark factory use no AI and may
   import nothing from the light one. They only start its workflow.
 - A workflow, a skill or a person starts each program by its path. So a program adds `src` to `sys.path` before
   it imports from the other folders.
 - The programs run on the Python version of the repository that uses them, now 3.13 or 3.14.
-- Only the job for the agents installs packages. `attach_screenshots.py`, `update_dependencies.py`, `issues.py`,
-  `errors.py` and `report_failure.py` have to work with the standard library alone, with all that they import.
+- Only the job for the agents installs packages. `attach_screenshots.py`, `update_dependencies.py`,
+  `dependencies.py`, `issues.py`, `errors.py` and `report_failure.py` have to work with the standard library
+  alone, with all that they import.
 - `report_failure.py` and `src/shared/needs_help.py` also have to work when the settings are wrong, because they tell the owner so.
 - `src/light_factory/helpers/read_keys.py` runs as a process of its own with its own lockfile, so that the packages of
   1Password stay out of the program that can act as the bots. Update it with

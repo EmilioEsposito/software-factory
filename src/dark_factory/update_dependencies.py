@@ -1,20 +1,19 @@
 """Fix routine Dependabot alerts and land them on main without a person.
 
-The workflow runs three commands, each in a job with only the access it needs:
+../triggers/dependencies.py sorts the alerts and writes the plan. Then the workflow runs two commands,
+each in a job with only the access it needs:
 
-  plan     reads the open alerts and sorts them: routine, for the agent, or for a person
   resolve  raises version floors and regenerates the lockfiles, one package at a time
   land     checks the result again, opens a pull request, and merges it when Tests pass
 
-Only the standard library is used, so nothing the factory updates runs inside `plan` or
-`land`. docs/dependency_factory.md has the rules and the reasons for them.
+Only the standard library is used, so nothing the factory updates runs inside `land`.
+docs/dependency_factory.md has the rules and the reasons for them.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import json
 import os
 import sys
@@ -25,132 +24,12 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # for the other folders
 
 from shared import github, lockfiles, needs_help
 from shared.settings import FactoryError
+from triggers import dependencies
 
 RULES = (
     "https://github.com/EmilioEsposito/software-factory/blob/main/docs/dependency_factory.md"
     "#what-it-lands"
 )
-
-
-class MajorUpgrade(FactoryError):
-    """The fix is in another major version, so code may have to change with it."""
-
-
-def unit_id(unit: dict) -> str:
-    """`npm:vite`. A name alone is not enough, because npm and PyPI share some names."""
-    return f"{unit['ecosystem']}:{unit['package']}"
-
-
-# --- Plan --------------------------------------------------------------------
-
-
-def open_alerts(repo: str) -> list[dict]:
-    query = """.[] | {
-      number, severity: .security_advisory.severity, path: .dependency.manifest_path,
-      ecosystem: .dependency.package.ecosystem, package: .dependency.package.name,
-      range: .security_vulnerability.vulnerable_version_range,
-      fix: .security_vulnerability.first_patched_version.identifier}"""
-    url = f"repos/{repo}/dependabot/alerts?state=open&per_page=100"
-    rows = github.run("gh", "api", "--paginate", url, "-q", query).splitlines()
-    return [json.loads(row) for row in rows]
-
-
-def route(alert: dict, files: dict[str, str], tested: set, include_untested: bool) -> list[str]:
-    """Return the release lines to fix, or raise with the reason a person is needed."""
-    if alert["path"] not in lockfiles.LOCKS:
-        raise FactoryError(f"{alert['path']} is not a lockfile the factory updates")
-    versions = lockfiles.vulnerable(alert, files)
-    if not versions:
-        return []  # Already fixed on main. GitHub closes the alert when it rescans.
-    if not alert["fix"]:
-        raise FactoryError("no fixed release yet")
-    ecosystem = alert["ecosystem"]
-    lockfiles.version(alert["fix"])
-    if reason := lockfiles.held(alert["package"]):
-        raise FactoryError(reason)
-    if ecosystem == "npm" and not include_untested:
-        if any((alert["package"], v) not in tested for v in versions):
-            raise FactoryError("only an app that CI does not test uses it")
-    if any(
-        lockfiles.line(ecosystem, v) != lockfiles.line(ecosystem, alert["fix"]) for v in versions
-    ):
-        raise MajorUpgrade(f"needs a major upgrade, {', '.join(versions)} to {alert['fix']}")
-    return sorted({lockfiles.line(ecosystem, v) for v in versions})
-
-
-def make_plan(alerts: list[dict], files: dict[str, str], include_untested: bool = False) -> dict:
-    tested = lockfiles.npm_tested(files[lockfiles.NPM_LOCK])
-    units: dict[tuple[str, str], dict] = {}
-    agent: list[dict] = []
-    person: list[dict] = []
-    for alert in sorted(alerts, key=lambda a: (a["ecosystem"], a["package"], a["number"])):
-        if alert["ecosystem"] == "pip":
-            alert = {**alert, "package": lockfiles.lock_name(alert["package"])}
-        try:
-            lines = route(alert, files, tested, include_untested)
-        except FactoryError as error:
-            lane = agent if isinstance(error, MajorUpgrade) else person
-            lane.append({**alert, "reason": str(error)})
-            continue
-        if not lines:
-            continue
-        name = alert["package"]
-        unit = units.setdefault(
-            (alert["ecosystem"], name),
-            {"ecosystem": alert["ecosystem"], "package": name, "alerts": [], "targets": []},
-        )
-        unit["alerts"].append(alert)
-        for release_line in lines:
-            for target in unit["targets"]:
-                if (target["path"], target["line"]) == (alert["path"], release_line):
-                    target["fix"] = max(target["fix"], alert["fix"], key=lockfiles.version)
-                    break
-            else:
-                unit["targets"].append(
-                    {"path": alert["path"], "line": release_line, "fix": alert["fix"]}
-                )
-    return {"routine": list(units.values()), "agent": agent, "person": person}
-
-
-# --- The agent ---------------------------------------------------------------
-
-
-def agent_task(alerts: list[dict], why: str) -> tuple[str, str]:
-    """A title and a task for the agent, from the alerts for one package.
-
-    The agents cannot open the alerts, so the task lists their facts. It leaves out their text,
-    because strangers write that. A range cannot carry any: `in_range` has read each one to its
-    end, and it accepts only comparison signs and plain numbers.
-    """
-    package, fix = (
-        alerts[0]["package"],
-        max((alert["fix"] for alert in alerts), key=lockfiles.version),
-    )
-    listed = "\n".join(
-        f"- Alert {alert['number']} ({alert['severity']}) for {alert['path']}: "
-        f"affects `{alert['range']}`, first fixed in {alert['fix']}"
-        for alert in alerts
-    )
-    return f"Upgrade `{package}` to {fix}", (
-        f"Dependabot reports a vulnerable `{package}`. These facts are copied from its alerts:\n\n"
-        f"{listed}\n\n"
-        f"The first release with every fix is {fix}. {why}\n\n"
-        f"Move it to {fix} or later everywhere in those lockfiles, together with any package "
-        "that holds it back, and change the code that the new version breaks. The version "
-        "floors are `overrides` in pnpm-workspace.yaml for npm, and `constraint-dependencies` "
-        "in the pyproject.toml beside each uv.lock for Python."
-    )
-
-
-def agent_tasks(alerts: list[dict]) -> list[tuple[str, str]]:
-    """One task for each package that needs a major upgrade, the most severe first."""
-    packages = defaultdict(list)
-    for alert in sorted(
-        alerts, key=lambda a: ("critical", "high", "medium", "low").index(a["severity"])
-    ):
-        packages[alert["ecosystem"], alert["package"]].append(alert)
-    why = "That is a new major version, so read what it changed."
-    return [agent_task(found, why) for found in packages.values()]
 
 
 # --- Resolve -----------------------------------------------------------------
@@ -197,10 +76,6 @@ def problems(
     return found
 
 
-def read_files(root: Path = Path()) -> dict[str, str]:
-    return {path: (root / path).read_text() for path in [*lockfiles.LOCKS, *lockfiles.MANIFESTS]}
-
-
 def write_files(files: dict[str, str]) -> None:
     for path, text in files.items():
         Path(path).write_text(text)
@@ -224,11 +99,11 @@ def resolve(plan: dict, min_age_days: int) -> dict:
     """Update one package at a time, so a package that cannot move never blocks the rest."""
     result: dict = {"accepted": [], "refused": []}
     for unit in plan["routine"]:
-        name, before = unit_id(unit), read_files()
+        name, before = dependencies.unit_id(unit), lockfiles.read_files()
         try:
             write_files(lockfiles.raise_floors(unit, before))
             regenerate(unit, min_age_days)
-            reasons = problems([unit], before, read_files(), min_age_days)
+            reasons = problems([unit], before, lockfiles.read_files(), min_age_days)
         except Exception as error:  # Registry data can be in any form.
             reasons = [str(error) or type(error).__name__]
         if reasons:
@@ -271,7 +146,11 @@ def stuck(plan: dict, update: Path) -> list[str]:
     except (OSError, ValueError):
         return []
     names = {entry["package"] for entry in refused if not entry["waiting"]}
-    return [unit_id(unit) for unit in plan["routine"] if unit_id(unit) in names]
+    return [
+        dependencies.unit_id(unit)
+        for unit in plan["routine"]
+        if dependencies.unit_id(unit) in names
+    ]
 
 
 def start_run(repo: str, packages: list[str], min_age_days: int) -> None:
@@ -294,13 +173,13 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
     if not (update / "result.json").exists():
         raise FactoryError("the resolve job did not finish")
     accepted = set(json.loads((update / "result.json").read_text())["accepted"])
-    units = [unit for unit in plan["routine"] if unit_id(unit) in accepted]
+    units = [unit for unit in plan["routine"] if dependencies.unit_id(unit) in accepted]
     if not units:
         return "Nothing to land."
 
     # Package managers ran in the resolve job. Take only lockfiles from it, write the floors
     # again here, and repeat every check before anything can reach main.
-    before, offered = read_files(), read_files(update)
+    before, offered = lockfiles.read_files(), lockfiles.read_files(update)
     after = {**before, **{path: offered[path] for path in lockfiles.LOCKS}}
     for unit in units:
         after.update(lockfiles.raise_floors(unit, after))
@@ -310,7 +189,7 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
         raise FactoryError("; ".join(reasons))
     write_files(after)
 
-    names = [unit_id(unit) for unit in units]
+    names = [dependencies.unit_id(unit) for unit in units]
     count = sum(len(unit["alerts"]) for unit in units)
     # Backticks, because GitHub reads a scoped name such as @hono/x as a person to notify.
     listed = [f"`{unit['package']}`" for unit in units[:3]]
@@ -338,7 +217,7 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
                 start_run(repo, names, min_age_days)
                 return f"Tests failed for the group in {pull}. Trying each package alone."
             why = "The update alone fails the tests, so code has to change with it."
-            if github.ask_agent(repo, [agent_task(units[0]["alerts"], why)]):
+            if github.ask_agent(repo, [dependencies.agent_task(units[0]["alerts"], why)]):
                 return f"Tests failed with the {names[0]} update in {pull}. The agent has it now."
             raise FactoryError(f"tests failed with the {names[0]} update")
         # `main` needs an approval from somebody who did not push the change.
@@ -369,66 +248,19 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
 # --- The commands ------------------------------------------------------------
 
 
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def report_plan(plan: dict) -> None:
-    routine = [
-        f"- {unit_id(unit)}: {len(unit['alerts'])} alert(s), fixed in "
-        + ", ".join(dict.fromkeys(target["fix"] for target in unit["targets"]))
-        for unit in plan["routine"]
-    ]
-    github.report("### Routine\n" + ("\n".join(routine) or "None."))
-    for title, lane in (("Needs a major upgrade", "agent"), ("Needs a person", "person")):
-        reasons = dict.fromkeys(f"- {a['package']}: {a['reason']}" for a in plan[lane])
-        github.report(f"### {title}\n" + ("\n".join(reasons) or "None."))
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["plan", "resolve", "land"])
+    parser.add_argument("command", choices=["resolve", "land"])
     parser.add_argument("--work", type=Path, required=True, help="folder shared by the commands")
-    parser.add_argument("--packages", default="", help="only these, separated by spaces")
-    parser.add_argument("--one-at-a-time", action="store_true", help="only the first package")
-    parser.add_argument("--include-untested", action="store_true", help="for a person's own run")
     parser.add_argument("--min-age-days", type=int, default=lockfiles.MIN_AGE_DAYS)
     args = parser.parse_args()
     repo = os.environ["GITHUB_REPOSITORY"]
     plan_file = args.work / "plan.json"
-    args.work.mkdir(parents=True, exist_ok=True)
-
-    if args.command == "plan":
-        plan = make_plan(open_alerts(repo), read_files(), args.include_untested)
-        if typed := args.packages.split():
-            # On npm, `web.tool` and `web-tool` are two packages. On PyPI they are one.
-            wanted = {"npm": {*typed}, "pip": {lockfiles.lock_name(name) for name in typed}}
-            plan["routine"] = [
-                unit
-                for unit in plan["routine"]
-                if wanted[unit["ecosystem"]] & {unit_id(unit), unit["package"]}
-            ]
-        if args.one_at_a_time:
-            plan["later"] = [unit_id(unit) for unit in plan["routine"][1:]]
-            plan["routine"] = plan["routine"][:1]
-        plan_file.write_text(json.dumps(plan, indent=1))
-        report_plan(plan)
-        # On a day with nothing routine, one of the major upgrades goes to the agent.
-        if not plan["routine"] and not args.packages:
-            if title := github.ask_agent(repo, agent_tasks(plan["agent"])):
-                github.report(f"Asked the agent for: {title}")
-        if path := os.environ.get("GITHUB_OUTPUT"):
-            with open(path, "a") as output:
-                output.write(f"routine={len(plan['routine'])}\n")
-                output.write(f"commit={github.run('git', 'rev-parse', 'HEAD')}\n")
-                output.write(f"plan_sha256={digest(plan_file)}\n")
-        return 0
-
     plan = json.loads(plan_file.read_text())
     update = args.work / "update"
     if args.command == "resolve":
         result = resolve(plan, args.min_age_days)
-        for path, text in read_files().items():
+        for path, text in lockfiles.read_files().items():
             (update / path).parent.mkdir(parents=True, exist_ok=True)
             (update / path).write_text(text)
         (update / "result.json").write_text(json.dumps(result))
@@ -438,7 +270,7 @@ def main() -> int:
 
     run_id = os.environ["GITHUB_RUN_ID"]
     # The resolve job could have replaced this artifact, so match it to the plan job's output.
-    if digest(plan_file) != os.environ["PLAN_SHA256"]:
+    if dependencies.digest(plan_file) != os.environ["PLAN_SHA256"]:
         needs_help.updates_stopped(repo, "the plan changed after it was made")
         return 1
     failed = ""

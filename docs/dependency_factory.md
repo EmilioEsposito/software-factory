@@ -25,14 +25,14 @@ switch of their own. While that is off, those updates are left to a person.
 
 ## How a run works
 
-1. **Plan** reads the alerts and applies the rules above. The later jobs work on the same commit and
+1. **Plan** ([dependencies.py](../src/triggers/dependencies.py)) reads the alerts and applies the rules above. The later jobs work on the same commit and
    check that the plan has not changed. When nothing is routine, it gives the agent one update that
    needs a new major version, the most severe first, unless its last one is still open. The task
    lists the facts of each alert, because the agent cannot open them.
-2. **Resolve** raises the version floors in `pnpm-workspace.yaml` or `pyproject.toml` and
+2. **Resolve** ([update_dependencies.py](../src/dark_factory/update_dependencies.py)) raises the version floors in `pnpm-workspace.yaml` or `pyproject.toml` and
    regenerates the lockfiles, one package at a time. A package that breaks a rule is rolled back,
    and the others continue.
-3. **Land** writes the floors again itself, repeats the checks against the registries and opens the
+3. **Land** (the same program) writes the floors again itself, repeats the checks against the registries and opens the
    pull request. When the tests pass, it approves and merges it. If a group fails, it closes the
    pull request and starts a new run that tries each package alone. A package that fails alone goes
    to the agent. If `main` got a new lockfile in the meantime, it stops and leaves the work to the next run. After the merge it
@@ -89,6 +89,6 @@ Python version of the repository, because the check for wheels asks which one is
 
 ```bash
 export GITHUB_REPOSITORY=<owner>/<repository>
-python ../software-factory/src/dark_factory/update_dependencies.py plan --work ../work --include-untested
+python ../software-factory/src/triggers/dependencies.py --work ../work --include-untested
 python ../software-factory/src/dark_factory/update_dependencies.py resolve --work ../work
 ```
