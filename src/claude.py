@@ -58,15 +58,16 @@ AGENTS = {
 }
 
 
-# The worker can start copies of itself, for example to look into several errors at once. A copy has
-# the same instructions, tools and container, and its cost counts towards the session's limit. The
-# worker cannot make up an agent of another kind, or start a workflow, which can have far more agents.
-# To take this back, send None. Anthropic keeps what an update leaves out.
-COPIES = {
+# The worker can start other agents, for example to look into several errors at once: copies of itself,
+# and helpers with instructions that it writes. Anthropic gives a helper the worker's model, tools and
+# MCP servers, with the same limits, and the same container and keys, and nothing can add to that. The
+# cost of all of them counts towards the session's limit. The worker cannot start a workflow, which can
+# have far more agents. To take this back, send None. Anthropic keeps what an update leaves out.
+SUBAGENTS = {
     "type": "multiagent_20261001",
     "subagents": {
         "type": "enabled",
-        "inline_agents": {"type": "disabled"},
+        "inline_agents": {"type": "enabled"},
         "predefined_agents": [{"type": "self"}],
     },
     "workflows": {"type": "disabled"},
@@ -107,7 +108,7 @@ def definition(kind: str, repo: str, model: str) -> dict:
                 for name, (_, *tools) in servers.items()
             ),
         ],
-        "multiagent": COPIES if kind == "worker" else None,
+        "multiagent": SUBAGENTS if kind == "worker" else None,
     }
 
 
@@ -272,7 +273,7 @@ class Agent:
         return stopped
 
     def lookups(self) -> str:
-        """What the log says about `worker_mcps`. The calls of its copies are not in here."""
+        """What the log says about `worker_mcps`. The calls of its subagents are not in here."""
         kinds = ["agent.mcp_tool_use", "agent.mcp_tool_result"]
         events = list(self.client.beta.sessions.events.list(self.id, types=kinds))
         asked = {
@@ -289,7 +290,7 @@ class Agent:
 
     def wait(self) -> str:
         events = self.client.beta.sessions.events
-        # The session can be idle for a moment before a copy's report wakes the worker again.
+        # The session can be idle for a moment before a subagent's report wakes the worker again.
         states = ["session.status_running", "session.status_idle", "session.status_terminated"]
         deadline = time.monotonic() + MAX_MINUTES * 60
         while time.monotonic() < deadline:
