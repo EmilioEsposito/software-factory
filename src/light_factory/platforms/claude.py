@@ -13,8 +13,10 @@ goes into PLATFORMS in agent_task.py, and then a repository can choose it for ea
 
 from __future__ import annotations
 
+import base64
 import math
 import os
+import struct
 import time
 from pathlib import Path
 
@@ -22,14 +24,17 @@ from light_factory.agents.network import REGISTRIES, hosts_for
 from light_factory.agents.reviewer import claude as reviewer
 from light_factory.agents.worker import claude as worker
 from light_factory.agents.worker.mcps import MCP_KEYS, MCPS
+from light_factory.helpers import screenshots
 from light_factory.helpers.bots import Bot, identity
 from light_factory.helpers.screenshots import File
 from light_factory.platforms.common import DONE, addition, instructions, lookups, mcp_credential
 from shared import github
-from shared.settings import SETTINGS
+from shared.settings import SETTINGS, FactoryError
 
 AGENTS = {"worker": worker, "reviewer": reviewer}
 MAX_MINUTES = 50  # for one message to an agent, because its GitHub tokens last an hour
+# What the model takes as a picture: pixels on each side, and bytes before they are written as text.
+MAX_PIXELS, MAX_PICTURE = 8000, 3_500_000
 OUTPUTS = "/mnt/session/outputs"  # Anthropic hands over the files in this folder
 GITHUB = {"type": "url", "name": "github", "url": "https://api.githubcopilot.com/mcp/"}
 
@@ -47,16 +52,34 @@ def toolset(kind: str, policies: dict[str, str], **which: str) -> dict:
     }
 
 
+def function(name: str, description: str, fields: dict[str, str]) -> dict:
+    """A tool that this program runs, with a type for each field."""
+    return {
+        "type": "custom",
+        "name": name,
+        "description": description,
+        "input_schema": {
+            "type": "object",
+            "properties": {field: {"type": kind} for field, kind in fields.items()},
+            "required": [*fields],
+        },
+    }
+
+
 def definition(kind: str, repo: str, model: str) -> dict:
     """An agent as Anthropic stores it, and as its console shows it."""
     agent, mcps = AGENTS[kind], SETTINGS.agents.worker_mcps if kind == "worker" else []
     servers = {GITHUB["name"]: (GITHUB["url"], *agent.GITHUB_TOOLS)}
     servers |= {mcp: MCPS[mcp] for mcp in mcps}
+    prompt = instructions(kind, repo, OUTPUTS)
+    if kind == "worker":
+        prompt += addition(kind, "claude")
+        if "context7" in mcps:
+            prompt += addition(kind, "context7")
     return {
         "name": agent.NAME,
         "model": {"id": model, "effort": agent.EFFORT},
-        "system": instructions(kind, repo, OUTPUTS)
-        + (addition(kind, "context7") if "context7" in mcps else ""),
+        "system": prompt,
         "mcp_servers": [{"type": "url", "name": n, "url": url} for n, (url, *_) in servers.items()],
         "tools": [
             toolset("agent_toolset_20260401", agent.TOOLS),
@@ -64,6 +87,7 @@ def definition(kind: str, repo: str, model: str) -> dict:
                 toolset("mcp_toolset", dict.fromkeys(tools, "auto"), mcp_server_name=name)
                 for name, (_, *tools) in servers.items()
             ),
+            *(function(name, *what) for name, what in agent.OWN_TOOLS.items()),
         ],
         "multiagent": agent.SUBAGENTS,
     }
@@ -259,15 +283,50 @@ class Agent:
                 return f"retries_exhausted{self.trouble()}"
             if last.stop_reason.type != "requires_action":
                 return last.stop_reason.type
+            waiting = last.stop_reason.event_ids
+            calls = events.list(self.id, types=["agent.custom_tool_use"], order="desc")
+            ours = {call.id: call for call in calls if call.id in waiting}
             # The agent asks before a call that Anthropic could not judge. Nobody can say yes here.
             no = {"type": "user.tool_confirmation", "result": "deny"}
             no["deny_message"] = (
                 "Nobody can approve this. Find another way, or say what is missing."
             )
-            answers = [{**no, "tool_use_id": call} for call in last.stop_reason.event_ids]
+            answers = [
+                self.show(ours[call]) if call in ours else {**no, "tool_use_id": call}
+                for call in waiting
+            ]
             events.send(self.id, events=answers)
         events.send(self.id, events=[{"type": "user.interrupt"}])
         return "time ran out"
+
+    def show(self, call) -> dict:
+        """Give the worker one of its own screenshots to look at."""
+        answer = {"type": "user.custom_tool_result", "custom_tool_use_id": call.id}
+        try:
+            data = base64.b64encode(self.picture(str(call.input.get("name")))).decode()
+            picture = {"type": "base64", "media_type": "image/png", "data": data}
+            return {**answer, "content": [{"type": "image", "source": picture}]}
+        except FactoryError as error:
+            text = [{"type": "text", "text": str(error)}]
+            return {**answer, "content": text, "is_error": True}
+
+    def picture(self, name: str) -> bytes:
+        """The newest screenshot with this name, if the model can look at it."""
+        found = {Path(file.filename).name: file for file in self.saved()}.get(name)
+        if not found:
+            raise FactoryError(
+                f"There is no {name!r} in {OUTPUTS}/{screenshots.FOLDER}. Give only the name of a file there"
+            )
+        if found.size_bytes > MAX_PICTURE:
+            raise FactoryError(f"It is larger than {MAX_PICTURE:,} bytes. Cut it to what matters")
+        data = self.client.beta.files.download(found.id).read()
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            raise FactoryError("Only a PNG can be shown")
+        if max(struct.unpack(">II", data[16:24])) > MAX_PIXELS:
+            raise FactoryError(
+                f"It has more than {MAX_PIXELS} pixels on a side. Cut it to what matters"
+            )
+        return data
 
     def trouble(self) -> str:
         """The kind of Anthropic's last error. A `billing_error` means that a spending limit is used up."""
@@ -279,8 +338,8 @@ class Agent:
         cost = self.client.beta.sessions.retrieve(self.id).usage.list_cost
         return math.ceil(float(cost.amount)) if cost else 0
 
-    def files(self) -> list[File]:
-        """The screenshots that the worker saved. Anthropic lists them a moment after it stops."""
+    def saved(self) -> list:
+        """What the worker saved, the newest of each name. Anthropic lists it a moment after it stops."""
         files = self.client.beta.files
 
         def listed():
@@ -290,9 +349,14 @@ class Agent:
             mine = sorted((f for f in found if f.downloadable), key=lambda f: f.created_at)
             return list({Path(f.filename).name: f for f in mine}.values()) or None
 
+        return github.wait_for(listed, minutes=0.25, every=5) or []
+
+    def files(self) -> list[File]:
+        """The screenshots that the worker saved."""
+        files = self.client.beta.files
         return [
             File(Path(f.filename).name, f.size_bytes, lambda f=f: files.download(f.id).read())
-            for f in github.wait_for(listed, minutes=0.25, every=5) or []
+            for f in self.saved()
         ]
 
     def last_message(self) -> str:

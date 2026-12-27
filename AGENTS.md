@@ -63,6 +63,9 @@ code cannot show, for people and for coding agents.
   `agent_task.py`, and a file in the folder of each agent that can run there.
 - What an agent may use on a platform belongs in its folder in `src/light_factory/agents`, not in `platforms`.
   The files of one agent use the same names, so that a difference between the platforms is easy to see.
+- An agent should be able to do the same on Claude and on Codex, because the owner expects of one what the other
+  can do. So a change to one covers the other too, or adds the difference and its reason to
+  [the list](src/light_factory/agents/README.md#what-differs-between-the-platforms), and the pull request says so.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped
   without a word.
 
