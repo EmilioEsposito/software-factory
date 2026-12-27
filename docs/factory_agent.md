@@ -129,6 +129,8 @@ replace the old.
   They do count toward the size of the repository on GitHub.
 - Everybody who can read the repository can see them. A picture and a `.gif` show in the pull request, and
   a video opens with a click.
+- GitHub's phone app shows a question mark in place of a picture from a private repository. The browser on
+  the same phone shows it. The app most likely does not sign in to load the link.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the
   owner judges what they show.
 - The worker marks what changed with a box and a short label in a loud color, right before it takes the
