@@ -105,7 +105,7 @@ def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
         task += f"\n\n# What the owner of the repository says about it\n\n{words}\n"
     if len(task) > MAX_TASK:
         return "This is too long for one task. Say it in fewer words.", False
-    github.start_agent(repo, title, task)
+    github.start_agent(repo, title, task, state.get("model", ""))
     return (
         f"The agents [try again]({runs}/{github.AGENT}) now. You hear from them here if they need "
         "you, or on a pull request.",

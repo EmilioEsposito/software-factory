@@ -35,7 +35,7 @@ def issue(tmp_path):
             (tmp_path / FILE).write_text(settings)
         (tmp_path / "gh").write_text(GH)
         (tmp_path / "gh").chmod(0o755)
-        about = {"TITLE": "Upgrade `jose`", "TASK": "Do it.", "REASON": reason}
+        about = {"TITLE": "Upgrade `jose`", "TASK": "Do it.", "MODEL": "", "REASON": reason}
         about |= {"GITHUB_RUN_ID": "42"}
         about |= {"GITHUB_REPOSITORY": "owner/repo", "PATH": f"{tmp_path}:{os.environ['PATH']}"}
         # -S leaves out every installed package, because their installation may have failed.

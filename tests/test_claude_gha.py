@@ -263,7 +263,8 @@ def test_the_earlier_review_has_to_be_from_the_bot():
 
 
 def test_both_kinds_of_claude_have_the_same_models():
-    assert claude_gha.Agent.MODELS == claude.Agent.MODELS
+    """But for the small one, which is for a worker in a test."""
+    assert (*claude_gha.Agent.MODELS, "claude-haiku-5-5") == claude.Agent.MODELS
 
 
 # --- The packages that it gets to read ---------------------------------------

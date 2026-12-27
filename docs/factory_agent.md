@@ -260,6 +260,22 @@ everything after the trigger stays the same:
 gh workflow run factory_agent.yml -f title="Title of the pull request" -f task="What to do"
 ```
 
+### Another model for one run
+
+A person who starts a task can pick what the worker runs on, from the list `model` on GitHub's page or in
+its phone app, or with `-f model=claude/claude-haiku-5-5`. The two small models, `claude/claude-haiku-5-5`
+and `codex/gpt-6-luna`, cost a small part of the others. They are for mechanical tests of the factory
+itself, with a task that names every step and says when to stop. Real work stays on `usual`.
+
+- It holds for the worker of this run, also when a problem goes back to it, and for a
+  [`retry`](needs_help.md) of the run. Scheduled runs, issues and a later task about the same pull request
+  use the settings.
+- The reviewer stays the one in the settings, and so do all the rules for a merge. End a test with
+  `Nothing to do:` if it needs no pull request, and then no reviewer costs anything. The program accepts
+  that end only if the task itself has these words.
+- The platform needs its variables in the repository, as [the setup](setup.md) says. Without them the run
+  stops before it costs anything.
+
 If strangers can write part of the text, as in a public issue, have a person approve the task first.
 The triggers here avoid this. An [issue](issue_task.md) counts only if the owner wrote it. The dependency factory copies only facts from an alert: its number
 and severity, the package, the lockfile, the affected versions and the first fixed one. It leaves

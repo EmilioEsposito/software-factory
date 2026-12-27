@@ -173,11 +173,18 @@ def test_the_job_that_holds_the_keys():
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
     keys = {name.replace("CLIENT_ID", "PRIVATE_KEY") for name in apps}
-    needed |= {claude_gha.KEY, "FACTORY_AGENT_MERGES", "GH_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN"}
+    needed |= {
+        claude_gha.KEY,
+        "FACTORY_AGENT_MERGES",
+        "GH_TOKEN",
+        "MODEL",
+        "OP_SERVICE_ACCOUNT_TOKEN",
+    }
     assert needed | apps | keys == set(task["env"])
     assert failed["if"] == "${{ failure() }}"
     assert failed["run"] == "python ../factory/src/report_failure.py"
     assert failed["env"]["TASK"] == "${{ inputs.task }}", "for a retry"
+    assert failed["env"]["MODEL"] == task["env"]["MODEL"] == "${{ inputs.model }}"
     assert failed["env"]["REASON"] == "${{ steps.task.outputs.reason }}"
     # The last step still has to run when the time is over.
     assert int(task["timeout-minutes"]) + 15 < int(job["timeout-minutes"]) <= 360
@@ -282,7 +289,21 @@ def test_what_a_person_can_type_is_the_same_in_both_files():
     for lane in set(LANES) - {"issue_task"}:  # an event starts it
         typed = caller(lane)["on"]["workflow_dispatch"]["inputs"]
         needs = SHARED[lane]["on"]["workflow_call"]["inputs"]
+        if lane == "factory_agent":  # GitHub has no list to pick from between two workflows.
+            assert typed.pop("model")["description"] == needs["model"]["description"]
         assert typed == {name: needs[name] for name in typed}
+
+
+def test_a_person_can_pick_every_model_that_can_be_a_worker():
+    model = caller("factory_agent")["on"]["workflow_dispatch"]["inputs"]["model"]
+    first, *others = model["options"]
+    assert first == model["default"] == factory_agent.USUAL
+    assert sorted(others) == sorted(
+        f"{name}/{one}"
+        for name, platform in factory_agent.PLATFORMS.items()
+        if "worker" in platform.ROLES
+        for one in platform.MODELS
+    )
 
 
 def test_the_programs_start_the_files_of_the_caller(monkeypatch):

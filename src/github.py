@@ -221,6 +221,8 @@ def no_room(repo: str) -> str | None:
     return FULL if len(pulls) >= MAX_PULLS else None
 
 
-def start_agent(repo: str, title: str, task: str) -> None:
+def start_agent(repo: str, title: str, task: str, model: str = "") -> None:
     texts = ("-f", f"title={title}", "-f", f"task={task}")
+    if model:  # Only then, because an older copy of the workflow does not know it.
+        texts += ("-f", f"model={model}")
     run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)

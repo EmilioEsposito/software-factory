@@ -189,10 +189,14 @@ such as `reviewer = "claude/claude-sonnet-5-6"`.
 
 | Platform | Models |
 | --- | --- |
-| `claude`, `claude-gha` | `claude-opus-5-6`, `claude-sonnet-5-6` |
-| `codex` | `gpt-6.3-astra`, `gpt-6.2-sol` |
+| `claude` | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` |
+| `claude-gha` | `claude-opus-5-6`, `claude-sonnet-5-6` |
+| `codex` | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6-luna` |
 
 A cheaper reviewer can miss more. It is the only one who reads a change that merges without you.
+
+The last model of `claude` and of `codex` is a small one, for mechanical tests of the factory. Leave the
+settings as they are for those, and [pick it for one run](factory_agent.md#another-model-for-one-run).
 
 ### Keys for the worker's tests
 

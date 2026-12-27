@@ -24,7 +24,8 @@ class Hub:
 
     def run(self, *command):
         if command[1:3] == ("workflow", "run"):
-            self.started.append((command[3], *(c for c in command if re.match("title=|task=", c))))
+            fields = (c for c in command if re.match("title=|task=|model=", c))
+            self.started.append((command[3], *fields))
             return ""
         assert command[:2] == ("gh", "api")
         method = command[3] if command[2] == "-X" else ""
@@ -128,6 +129,12 @@ def test_a_retry_starts_the_task_with_the_owners_words(hub):
     assert "try again" in said and hub.assigned[-1] == ("DELETE", "octocat")
     needs_help.settle(REPO, TITLE)
     assert hub.issues[0]["state"] == "closed"
+
+
+def test_a_retry_stays_on_the_model_of_that_run(hub):
+    needs_help.task_stopped(REPO, TITLE, "Make it right.", WHY, "codex/gpt-6-luna")
+    hub.answers("retry")
+    assert hub.started[0][-1] == "model=codex/gpt-6-luna"
 
 
 def test_a_retry_keeps_what_the_owner_said_before(hub):

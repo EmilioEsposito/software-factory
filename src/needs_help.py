@@ -46,7 +46,7 @@ def claude(repo: str, prompt: str) -> str:
 # --- What can be stuck --------------------------------------------------------
 
 
-def task_stopped(repo: str, title: str, task: str, reason: str) -> None:
+def task_stopped(repo: str, title: str, task: str, reason: str, model: str = "") -> None:
     """A task of the agents ended without a result."""
     if reason.startswith(MERGED):
         failed_after_merge(repo, title, reason)
@@ -64,7 +64,7 @@ def task_stopped(repo: str, title: str, task: str, reason: str) -> None:
         f"**The agents could not finish this.** {waits}",
         reason,
         [RETRY.format(what=again), CLOSE.format(when="you no longer want this")],
-        {"title": title, "task": task},
+        {"title": title, "task": task, "model": model},
     )
 
 

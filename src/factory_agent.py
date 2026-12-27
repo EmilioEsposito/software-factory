@@ -44,6 +44,7 @@ PLATFORMS = {"claude": claude.Agent, "claude-gha": claude_gha.Agent, "codex": co
 # Limits for one task. The Console workspace also has a monthly one.
 MAX_DOLLARS = 8
 MAX_FIXES = 2  # how often a problem goes back to the worker before the owner gets it
+USUAL = "usual"  # what a person picks to run the worker as the settings say
 MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner lists
 
 # How a worker ends a task without a change. An upgrade does not offer this, because it has to change
@@ -51,23 +52,30 @@ MAX_MOVES = 60  # how many changes in the lockfiles the comment for the owner li
 NOTHING = "Nothing to do:"
 
 
+def picked() -> str | None:
+    """What a person chose to run the worker on, only in this run."""
+    model = os.environ.get("MODEL", "")
+    return None if model in ("", USUAL) else model
+
+
 def platform(kind: str) -> tuple[type[Platform], str]:
     """What runs the worker or the reviewer here, and its model.
 
-    The setting is `platform` or `platform/model`. A mistake shows before anything costs money.
+    The setting is `platform` or `platform/model`. A mistake shows before anything costs money. A
+    person can pick another one for the worker of one run. The reviewer always stays as the settings
+    say, so that the work of a small model gets the same review as any other.
     """
-    name, slash, model = getattr(SETTINGS.agents, kind).partition("/")
+    asked, says = getattr(SETTINGS.agents, kind), "the settings let"
+    if kind == "worker" and picked():
+        asked, says = picked(), "this run lets"
+    name, slash, model = asked.partition("/")
     if name not in PLATFORMS:
-        raise FactoryError(
-            f"the settings let {name!r} run the {kind}, which is none of {[*PLATFORMS]}"
-        )
+        raise FactoryError(f"{says} {name!r} run the {kind}, which is none of {[*PLATFORMS]}")
     chosen = PLATFORMS[name]
     if kind not in chosen.ROLES:
         raise FactoryError(f"{name!r} cannot run the {kind} yet, only the {chosen.ROLES[0]}")
     if slash and model not in chosen.MODELS:
-        raise FactoryError(
-            f"the settings let {model!r} run the {kind}, but {name!r} has {[*chosen.MODELS]}"
-        )
+        raise FactoryError(f"{says} {model!r} run the {kind}, but {name!r} has {[*chosen.MODELS]}")
     if missing := [variable for variable in chosen.NEEDS if not os.environ.get(variable)]:
         raise FactoryError(
             f"{name!r} needs these from the repository on GitHub: {', '.join(missing)}"
@@ -523,6 +531,7 @@ class Task:
         if self.verdict == "APPROVED" and self.reviewed == pull["head"]["sha"]:
             question = f"{self.question()}\n\n"
         also = f"It now has another change, too: {self.title}. " if self.earlier else ""
+        on = f"The worker ran on `{picked()}`, picked for this run.\n\n" if picked() else ""
         text = (
             f"@{SETTINGS.owner}, {self.state(pull['head']['sha'])}\n\n"
             f"{also}The agents have stopped, and it waits for you because:\n\n{why}\n\n"
@@ -533,7 +542,7 @@ class Task:
             f"- **Talk it over.** [Continue with Claude]({self.session(link)}) opens a session with "
             "this change, which starts when you send it.\n"
             "- **Close it**, if you do not want the change.\n\n"
-            f"{question}{changes}\n\n[What the agents did]({self.link})"
+            f"{question}{changes}\n\n{on}[What the agents did]({self.link})"
         )
         self.on_github("reviewer", "pr", "comment", link, "--body", text)
         reviewers = f"repos/{self.repo}/pulls/{number}/requested_reviewers"
@@ -592,6 +601,8 @@ def main() -> int:
         ]
         token = os.environ.pop("OP_SERVICE_ACCOUNT_TOKEN", "")
         github.report(f"## {title}\n\n{os.environ['TASK']}")
+        if picked():
+            github.report(f"Only in this run, the worker is on `{picked()}`.")
         with contextlib.closing(Task(title, os.environ["TASK"], *bots, token)) as task:
             claude_gha.TOKEN = os.environ.pop(claude_gha.KEY, "")  # for the same reason
             github.report(task.run())

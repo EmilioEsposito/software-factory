@@ -21,7 +21,7 @@ def main() -> None:
         except settings.FactoryError as error:
             reason = github.explain(error)
     about = os.environ["TITLE"], os.environ["TASK"]
-    needs_help.task_stopped(os.environ["GITHUB_REPOSITORY"], *about, reason)
+    needs_help.task_stopped(os.environ["GITHUB_REPOSITORY"], *about, reason, os.environ["MODEL"])
 
 
 if __name__ == "__main__":

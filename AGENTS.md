@@ -69,3 +69,9 @@ uv run ruff format --check
 
 The tests cannot show that GitHub accepts a workflow, or what an agent does with a new prompt. Before
 you merge such a change, let one repository's workflow name its commit, and look at that run.
+
+If such a run only tests the machinery, start it on a small model, because the usual one costs many times
+as much: `-f model=claude/claude-haiku-5-5` or `-f model=codex/gpt-6-luna`, whichever platform the test is
+about. Give it a task that names each command, and let it end with `Nothing to do:` if no pull request is
+needed. Use the usual model when the question is what an agent makes of a prompt.
+[More about it](docs/factory_agent.md#another-model-for-one-run).
