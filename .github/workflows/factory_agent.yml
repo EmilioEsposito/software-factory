@@ -109,7 +109,7 @@ jobs:
           OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
-        run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/run_task.py'
+        run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/light_factory/agent_task.py'
       # Nobody watches these runs, so a failure opens an issue, also one of an earlier step.
       - if: ${{ failure() || steps.task.outcome == 'failure' }}
         env:
@@ -118,7 +118,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           REASON: ${{ steps.task.outputs.reason }}
           GH_TOKEN: ${{ github.token }}
-        run: python ../factory/src/report_failure.py
+        run: python ../factory/src/light_factory/report_failure.py
 
   # Shows the screenshots as attachments of GitHub: docs/factory_agent.md#screenshots
   # Its token can write code, so it is not the one of the job above, where a reviewer can run. This job
@@ -146,7 +146,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version-file: repo/.python-version
-      - run: python ../factory/src/attach_screenshots.py
+      - run: python ../factory/src/light_factory/attach_screenshots.py
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}

@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version-file: repo/.python-version
-      - run: python ../factory/src/issue_task.py
+      - run: python ../factory/src/triggers/issues.py
         env:
           GH_TOKEN: ${{ github.token }}
           AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' }}

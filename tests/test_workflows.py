@@ -9,16 +9,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-import dependency_factory
-import issue_task
-import run_task
-from helpers import github, needs_help
-from helpers.settings import SETTINGS
-from platforms import claude_gha
-from rules import lockfiles
+from dark_factory import update_dependencies
+from light_factory import agent_task
+from light_factory.platforms import claude_gha
+from shared import github, lockfiles, needs_help
+from shared.settings import SETTINGS
+from triggers import issues
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
-SOURCE = Path(run_task.__file__).parent
+SOURCE = Path(github.__file__).parents[1]
 LANES = (
     "dependency_factory",
     "factory_agent",
@@ -95,17 +94,26 @@ def test_the_caller_can_prepare_only_the_jobs_that_need_it(name):
     assert prepares == [f"sh .github/software-factory/prepare.sh {name}"] * needs_it
 
 
-@pytest.mark.parametrize("program", sorted(path.stem for path in SOURCE.glob("*.py")))
-def test_a_program_starts_without_any_package(program):
+PROGRAMS = [p for p in SOURCE.rglob("*.py") if '\nif __name__ == "__main__":' in p.read_text()]
+
+
+@pytest.mark.parametrize("program", PROGRAMS, ids=lambda path: path.stem)
+def test_a_program_starts_by_its_path_without_any_package(program):
     """Two jobs install none, and the agents' job still has to report that it could not."""
-    start = f"import sys; sys.path.insert(0, {str(SOURCE)!r}); import {program}"
-    subprocess.run([sys.executable, "-S", "-c", start], check=True)
+    if program.name == "read_keys.py":  # It has its own packages.
+        return
+    start = f"import runpy; runpy.run_path({str(program)!r})"
+    subprocess.run([sys.executable, "-S", "-c", start], check=True, env={})
 
 
-def test_only_programs_are_directly_in_the_source():
-    """The README promises it, so that the key files are easy to see."""
-    for path in SOURCE.glob("*.py"):
-        assert '\nif __name__ == "__main__":' in path.read_text(), path.name
+def test_the_triggers_and_the_dark_factory_use_no_ai():
+    """Nothing in there may reach an agent, except by starting its workflow."""
+    start = "import runpy, sys; runpy.run_path(sys.argv[1]); print(*sys.modules)"
+    programs = [p for name in ("triggers", "dark_factory") for p in (SOURCE / name).glob("*.py")]
+    for program in programs:
+        command = [sys.executable, "-S", "-c", start, str(program)]
+        loaded = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
+        assert not [name for name in loaded if name.startswith("light_factory")]
 
 
 def test_every_link_to_a_file_here_works():
@@ -179,10 +187,10 @@ def test_the_job_that_holds_the_keys():
     assert all("secrets." not in json.dumps(step) for step in (*steps, install, failed))
     assert install["run"] == "uv sync --locked --no-dev --project ../factory"
     python = '"$GITHUB_WORKSPACE/factory/.venv/bin/python"'
-    assert task["run"] == f"{python} ../factory/src/run_task.py"
+    assert task["run"] == f"{python} ../factory/src/light_factory/agent_task.py"
     code = "".join(
-        (SOURCE / name).read_text()
-        for name in ("run_task.py", "platforms/claude.py", "platforms/codex.py")
+        (SOURCE / "light_factory" / name).read_text()
+        for name in ("agent_task.py", "platforms/claude.py", "platforms/codex.py")
     )
     asked = set(re.findall(r'os\.environ\["(\w+)"\]', code))
     needed = {name for name in asked if not name.startswith(("GITHUB_", "ACTIONS_"))}
@@ -200,7 +208,7 @@ def test_the_job_that_holds_the_keys():
     assert [step for step in job["steps"] if "continue-on-error" in step] == [task]
     assert task["continue-on-error"] == "true" and task["id"] == "task"
     assert failed["if"] == "${{ failure() || steps.task.outcome == 'failure' }}"
-    assert failed["run"] == "python ../factory/src/report_failure.py"
+    assert failed["run"] == "python ../factory/src/light_factory/report_failure.py"
     assert failed["env"]["TASK"] == "${{ inputs.task }}", "for a retry"
     assert failed["env"]["MODEL"] == task["env"]["MODEL"] == "${{ inputs.model }}"
     assert failed["env"]["REASON"] == "${{ steps.task.outputs.reason }}"
@@ -221,7 +229,7 @@ def test_the_job_that_attaches_screenshots_runs_nothing_else():
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
     runs = [step["run"] for step in job["steps"] if "run" in step]
-    assert runs == ["python ../factory/src/attach_screenshots.py"]
+    assert runs == ["python ../factory/src/light_factory/attach_screenshots.py"]
     # Also after a task that failed, but not when the agents are off, or on another branch.
     assert job["needs"] == "task"
     assert job["if"] == "${{ always() && needs.task.result != 'skipped' }}"
@@ -229,7 +237,7 @@ def test_the_job_that_attaches_screenshots_runs_nothing_else():
 
 def test_only_the_label_or_a_retry_starts_the_agents():
     (job,) = SHARED["issue_task"]["jobs"].values()
-    assert f"github.event.label.name == '{issue_task.LABEL}'" in job["if"]
+    assert f"github.event.label.name == '{issues.LABEL}'" in job["if"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"actions": "write", "contents": "read", "issues": "write"}
     # What GitHub allows for a pull request from a fork must never start it.
@@ -315,10 +323,10 @@ def test_what_a_person_can_type_is_the_same_in_both_files():
 def test_a_person_can_pick_every_model_that_can_be_a_worker():
     model = caller("factory_agent")["on"]["workflow_dispatch"]["inputs"]["model"]
     first, *others = model["options"]
-    assert first == model["default"] == run_task.USUAL
+    assert first == model["default"] == agent_task.USUAL
     assert sorted(others) == sorted(
         f"{name}/{one}"
-        for name, platform in run_task.PLATFORMS.items()
+        for name, platform in agent_task.PLATFORMS.items()
         if "worker" in platform.ROLES
         for one in platform.MODELS
     )
@@ -328,7 +336,7 @@ def test_the_programs_start_the_files_of_the_caller(monkeypatch):
     commands = []
     monkeypatch.setattr(github, "run", lambda *command: commands.append(command) or "[]")
     monkeypatch.setenv("AGENT_IS_ON", "true")
-    dependency_factory.start_run("owner/repo", ["npm:webby"], 3)
+    update_dependencies.start_run("owner/repo", ["npm:webby"], 3)
     github.ask_agent("owner/repo", [("Upgrade `a` to 2", "Task a")])
     started = [command[3:] for command in commands if command[1:3] == ("workflow", "run")]
     assert [file for file, *_ in started] == ["dependency_factory.yml", "factory_agent.yml"]

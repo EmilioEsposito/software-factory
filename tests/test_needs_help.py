@@ -5,9 +5,9 @@ import re
 
 import pytest
 
-import issue_task
-from helpers import github, needs_help, triage
-from helpers.settings import FactoryError
+from shared import github, needs_help, triage
+from shared.settings import FactoryError
+from triggers import issues
 
 REPO = "octocat/example"
 TITLE = "Fix the clock"
@@ -67,7 +67,7 @@ class Hub:
         before = len(issue["said"])
         given = {n: issue[n] for n in ("number", "title", "state", "body", "user")}
         event = {"issue": given, "comment": {"body": body}, "sender": {"login": sender}}
-        issue_task.retry(event, REPO)
+        issues.retry(event, REPO)
         return "".join(one["body"] for one in issue["said"][before:])
 
 
