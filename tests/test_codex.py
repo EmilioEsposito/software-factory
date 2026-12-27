@@ -547,6 +547,27 @@ def test_the_owner_hears_why_nothing_reached_github(worker, hub):  # noqa: F811
     assert f"OpenAI published: {codex.OUTPUT}" in why_it_failed()
 
 
+def test_a_worker_that_deleted_its_commits_writes_them_again(worker, hub):  # noqa: F811
+    def work(text):
+        worker.commit(UPGRADE)
+        return [OPENS]
+
+    def again(text):
+        worker.sh(text.split("```")[1].removeprefix("bash\n"))
+
+    answers = worker.answer
+
+    def answer(method, path, body):
+        if path.endswith("/artifacts") and worker.turn == 1:
+            return {"data": [], "has_more": False}
+        return answers(method, path, body)
+
+    worker.answer = answer
+    worker.works = [work, again]
+    assert factory_agent.main() == 0
+    assert len(hub.merges) == 1 and len(hub.pulls) == 1
+
+
 def test_the_worker_hears_that_its_push_left_nothing(worker, hub):  # noqa: F811
     worker.works = [lambda text: [OPENS]]
     assert factory_agent.main() == 1

@@ -60,7 +60,8 @@ that is stopped early, for example at its limit, leaves nothing on GitHub. Befor
 puts what is new on GitHub into the container.
 
 The program opens no pull request while the container lacks that file. It tells the worker, which can
-push again. If the file is there but does not arrive, the failed run says what OpenAI published.
+push again. If the file still does not arrive, the program asks the worker once to write it again, and
+otherwise the failed run says what OpenAI published.
 
 Cancelling a run skips that deletion. The session then has to be deleted by hand.
 
