@@ -116,16 +116,20 @@ gets a stand-in.
 
 When people can see a change, the worker saves pictures of it before and after, on a phone and on a
 desktop, or a short video if something moves. [Its prompt](../src/prompts/worker.md) says how. The
-platform hands those files over, and [screenshots.py](../src/screenshots.py) uploads them to GitHub as the
-worker's bot and adds them to the text of the pull request. After a fix, new ones replace the old.
+platform hands those files over, and [screenshots.py](../src/screenshots.py) stores them in the
+repository as the worker's bot and adds them to the text of the pull request. After a fix, new ones
+replace the old.
 
 - The program takes at most 12 files of 10 MB, and only real pictures and videos. The names that it shows
   can hold only `a-z`, `0-9` and `-`.
-- Everybody who can read the repository can see them, and GitHub offers no way to delete an upload.
+- They are in a commit that no branch holds, under `refs/screenshots/<run>-<try>`. So they never get into
+  `main`, no clone fetches them, and no workflow starts. To delete them, delete that reference.
+- Everybody who can read the repository can see them. A picture and a `.gif` show in the pull request, and
+  a video opens with a click.
 - The reviewer sends a visible change back when they are missing. It cannot open them, so only the
   owner judges what they show.
 - They never stop a task. If one does not get to GitHub, the pull request says so.
-- GitHub has no documentation for that upload. `gh pr create --attach` uses the same address.
+- GitHub's own uploads, as in `gh pr create --attach`, do not take the token of a bot. They answer 404.
 
 ## Copies of the worker
 

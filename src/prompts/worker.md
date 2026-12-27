@@ -116,8 +116,8 @@ different, show it before and after. A change that nobody can see needs none.
 - Take each view on a phone (390 pixels wide) and on a desktop (1280 pixels wide), from the real
   page in a browser. For "before", take your change out for a moment, as for the test. Show the same
   data and the same place both times, and cut to the part that matters.
-- Only when something moves or takes several steps, save a short video too, as `.webm`, `.mp4` or
-  `.gif`.
+- Only when something moves or takes several steps, save a short recording too, best as a `.gif`,
+  which plays right in the pull request. A longer one can be `.webm` or `.mp4`.
 - At most 12 files, each below 10 MB. Show only made-up data, never a key, a sign-in link or a real
   person.
 - If the page does not run here, show the part that changed on its own, and say so under "Seen". If

@@ -1,8 +1,9 @@
 """Offline checks for the screenshots in a pull request."""
 
-import io
+import base64
 import json
-import urllib.error
+import re
+from pathlib import Path
 
 import pytest
 from test_factory_agent import (  # noqa: F401 - the fixtures
@@ -20,40 +21,60 @@ from screenshots import File, Screenshots
 from settings import FactoryError
 
 PNG = b"\x89PNG\r\n\x1a\n"
+WHEN = ("before", "after")
 
 
 def file(name: str, content: bytes = PNG, size: int | None = None) -> File:
     return File(name, len(content) if size is None else size, lambda: content)
 
 
+class Objects:
+    """What GitHub stores. It names an object by its number."""
+
+    def __init__(self):
+        self.made, self.refs, self.refuses = [], {}, ""
+
+    def __call__(self, _, method: str, path: str, *rest: str) -> str:
+        what = path.removeprefix("repos/owner/repo/git/")
+        if self.refuses and what.startswith(self.refuses):
+            raise FactoryError("`gh api` failed: [x](https://evil.example)")
+        data = json.loads(Path(rest[-1]).read_text())
+        if what.startswith("refs"):
+            name = data.get("ref") or f"{what}"
+            assert (method == "PATCH") == (name in self.refs)
+            self.refs[name] = data["sha"]
+            return json.dumps({"ref": name, "object": {"sha": data["sha"]}})
+        self.made.append((what, data))
+        return json.dumps({"sha": str(len(self.made))})
+
+    def blobs(self) -> list[bytes]:
+        return [base64.b64decode(d["content"]) for what, d in self.made if what == "blobs"]
+
+
 @pytest.fixture
-def github_takes(monkeypatch):
-    """GitHub gives each upload a number."""
-    taken = []
-
-    def upload(name, content, token):
-        taken.append(name)
-        return f"https://github.com/user-attachments/assets/{len(taken)}"
-
-    monkeypatch.setattr(screenshots, "upload", upload)
-    return taken
+def objects(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    return Objects()
 
 
-def shown(*files: File) -> str:
+def shown(objects: Objects, *files: File) -> str:
     found = Screenshots("42-1")
-    found.add([*files], lambda: "a-token")
+    found.add([*files], objects)
     return found.put_into("It moves.")
 
 
-def test_before_and_after_stand_side_by_side(github_takes):
+def test_before_and_after_stand_side_by_side(objects):
     names = ("page-phone-before.png", "page-phone-after.png", "page-steps.mp4", "menu-after.png")
     mp4 = b"\0\0\0\x18ftypmp42"
-    text = shown(*(file(n, mp4 if n.endswith("mp4") else PNG + n.encode()) for n in names))
-    link = "https://github.com/user-attachments/assets"
-    assert f"| ![Page phone before]({link}/3) | ![Page phone after]({link}/2) |" in text
+    text = shown(objects, *(file(n, mp4 if n.endswith("mp4") else PNG + n.encode()) for n in names))
+    link = "https://github.com/owner/repo/blob/6"  # after four files and their folder
+    pair = [f"![Page phone {when}]({link}/page-phone-{when}.png?raw=true)" for when in WHEN]
+    assert "| " + " | ".join(pair) + " |" in text
     assert "**Page phone**" in text
-    assert f"\n\n{link}/4\n\n" in text  # a player, because the address stands alone
-    assert f"![Menu after]({link}/1)" in text
+    assert f"[Watch the video]({link}/page-steps.mp4)" in text
+    assert f"![Menu after]({link}/menu-after.png?raw=true)" in text
+    assert objects.refs == {"refs/screenshots/42-1": "6"}
 
 
 @pytest.mark.parametrize(
@@ -65,71 +86,65 @@ def test_before_and_after_stand_side_by_side(github_takes):
         (file("page.png", size=screenshots.MAX_SIZE + 1), "`page.png` is larger than 10 MB"),
     ],
 )
-def test_only_real_pictures_leave_the_container(github_takes, bad, says):
-    text = shown(bad)
-    assert says in text and not github_takes
+def test_only_real_pictures_leave_the_container(objects, bad, says):
+    text = shown(objects, bad)
+    assert says in text and not objects.made
     assert "evil" not in text
 
 
-def test_there_is_a_limit_for_one_task(github_takes):
-    text = shown(*(file(f"page-{n}.png", PNG + bytes([n])) for n in range(20)))
-    assert len(github_takes) == screenshots.MAX_FILES and "more than 12 files" in text
+def test_there_is_a_limit_for_one_task(objects):
+    text = shown(objects, *(file(f"page-{n}.png", PNG + bytes([n])) for n in range(20)))
+    assert len(objects.blobs()) == screenshots.MAX_FILES and "more than 12 files" in text
 
 
-def test_after_a_fix_only_what_is_new_is_uploaded(github_takes):
+def test_after_a_fix_only_what_is_new_is_uploaded(objects):
     found = Screenshots("42-1")
-    found.add([file("a-before.png"), file("a-after.png", PNG + b"old")], lambda: "a-token")
+    found.add([file("a-before.png"), file("a-after.png", PNG + b"old")], objects)
     first = found.put_into("It moves.")
-    found.add([file("a-before.png"), file("a-after.png", PNG + b"new")], lambda: "a-token")
+    found.add([file("a-before.png"), file("a-after.png", PNG + b"new")], objects)
     second = found.put_into(first)
-    assert github_takes == ["a-after.png", "a-before.png", "a-after.png"]
+    assert objects.blobs() == [PNG + b"old", PNG, PNG + b"new"]
+    old, new = (data for what, data in objects.made if what == "commits")
+    assert old["parents"] == [] and new["parents"] == ["4"]
     assert second.count("## Screenshots") == 1 and second.startswith("It moves.\n\n<!--")
-    assert "assets/3)" in second and "assets/1)" not in second
-
-
-def test_a_change_that_nobody_sees_gets_no_section():
-    assert shown() == "It moves."
-
-
-def test_the_upload_goes_to_github_as_the_bot(monkeypatch):
-    sent = []
-
-    def urlopen(request, timeout):
-        sent.append(request)
-        return io.BytesIO(json.dumps({"url": answer}).encode())
-
-    monkeypatch.setenv("GITHUB_REPOSITORY_ID", "7")
-    monkeypatch.setattr(screenshots.urllib.request, "urlopen", urlopen)
-    answer = "https://github.com/user-attachments/assets/ab-12"
-    assert screenshots.upload("page.jpg", b"x", "a-token") == answer
-    (request,) = sent
-    assert request.full_url == (
-        f"{screenshots.UPLOADS}?name=page.jpg&content_type=image%2Fjpeg&repository_id=7"
+    assert (
+        set(re.findall(r"blob/(\d+)/", second)) == {objects.refs["refs/screenshots/42-1"]} == {"7"}
     )
-    assert request.data == b"x" and request.headers["Authorization"] == "Bearer a-token"
-    answer = "https://evil.example/a.png"
-    with pytest.raises(FactoryError, match="no address"):
-        screenshots.upload("page.jpg", b"x", "a-token")
 
 
+def test_a_change_that_nobody_sees_gets_no_section(objects):
+    assert shown(objects) == "It moves."
+
+
+@pytest.mark.parametrize("refuses", ["blobs", "trees", "commits", "refs"])
+def test_what_github_refuses_is_said_without_its_words(objects, refuses):
+    objects.refuses = refuses
+    text = shown(objects, file("page-before.png"))
+    assert "did not get to GitHub." in text and "![" not in text and "evil" not in text
+
+
+@pytest.mark.parametrize("refuses", ["", "blobs"])
 def test_the_reviewer_sees_them_and_a_refusal_does_not_stop_the_task(
     cloud,  # noqa: F811
     hub,  # noqa: F811
     agree,  # noqa: F811
+    objects,
     monkeypatch,
+    refuses,
 ):
-    def refuse(request, timeout):
-        if not getattr(request, "full_url", request).startswith(screenshots.UPLOADS):
-            return known(request, timeout=timeout)
-        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+    def as_bot(token, *command):
+        if "--input" in command:
+            assert command[:2] == ("gh", "api") and "worker" in token
+            return objects(*command[2:])
+        return known(token, *command)
 
-    known = screenshots.urllib.request.urlopen
-    monkeypatch.setenv("GITHUB_REPOSITORY_ID", "7")
-    monkeypatch.setattr(screenshots.urllib.request, "urlopen", refuse)
+    known, objects.refuses = factory_agent.github.as_bot, refuses
+    monkeypatch.setattr(factory_agent.github, "as_bot", as_bot)
     cloud.files = [("page-before.png", PNG)]
     assert factory_agent.main() == 0
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
-    says = "`page-before.png` did not get to GitHub: GitHub answered 404."
+    link = "![Page before](https://github.com/owner/repo/blob/3/page-before.png?raw=true)"
+    says = "`page-before.png` did not get to GitHub." if refuses else link
     assert says in hub.pulls[0]["body"] and says in cloud.messages(2)[0]
 
 
