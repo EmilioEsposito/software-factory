@@ -5,7 +5,7 @@
 
 It runs in the folder of a repository that uses the factory, reads with `gh`, and changes nothing.
 What it lists counts as new until its link stands in the repository's list of lessons.
-docs/lessons.md says what a coding agent does with it each week.
+The skill weekly-lessons says what a coding agent does with it each week.
 """
 
 from __future__ import annotations

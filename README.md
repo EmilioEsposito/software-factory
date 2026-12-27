@@ -49,6 +49,7 @@ in its workflows.
 | [src](src) | The programs, one for each part, and the prompts of the two agents |
 | [.github/workflows](.github/workflows) | The jobs of each part, with what each job may do |
 | [example](example) | What a repository adds. The tests run in there |
+| [.claude/skills](.claude/skills) | What a coding agent does [every week](docs/setup.md#7-schedule-the-weekly-skills): learn from the owner's comments, and report. Codex finds them too |
 | [docs](docs) | The setup, a guide for each part, and the [roadmap](docs/roadmap.md) |
 | [tests](tests) | They need no network and no keys |
 

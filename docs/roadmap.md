@@ -21,7 +21,8 @@ that tests and AI reviewers check, because a person who approves everything only
   them, decides what to fix first, and can fix several small ones together.
 - [Screenshots](factory_agent.md#screenshots) show a visible change before and after.
 - [What the owner says](lessons.md) becomes a test, a check or a rule, once a week.
-- [A scorecard](scorecard.md) shows how well the factory does.
+- [A scorecard](scorecard.md) shows how well the factory does, and [a skill](setup.md#7-schedule-the-weekly-skills)
+  reports it every week.
 - [Risk ratings](risk.md) collect what the factory needs to know before code can merge alone. They only
   observe.
 
@@ -29,7 +30,6 @@ that tests and AI reviewers check, because a person who approves everything only
 
 | What | Why | Needs from the owner |
 | --- | --- | --- |
-| The scorecard arrives every Monday | Nobody has to remember to look at it | Nothing |
 | Upgrades merge once the tests pass and the reviewer approves. The rest still waits for the owner | The switch exists, `FACTORY_AGENT_MERGES`, but is off | A yes, because it is a standing permission |
 | The factory picks one of the owner's issues itself, a few times a week | Work goes on when the owner is busy | A yes, after the label has worked on about five issues |
 

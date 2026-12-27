@@ -273,6 +273,23 @@ Each line is a repository variable. Watch the result of one before you set the n
 
 `gh variable delete` turns the same part off again.
 
+## 7. Schedule the weekly skills
+
+Two parts need a coding agent that reads and judges, so they are skills in this repository:
+
+| Skill | What it does |
+| --- | --- |
+| [weekly-lessons](../.claude/skills/weekly-lessons/SKILL.md) | Turns what you said about the pull requests into tests, checks and rules, and opens a pull request |
+| [weekly-report](../.claude/skills/weekly-report/SKILL.md) | Reports how the factory did since the last time, and the one thing to improve |
+
+Any scheduler for coding agents can start them, such as a scheduled task of Claude Code or Codex. Give it
+access to this repository and to yours, and keep its prompt this short, so that all the logic stays here:
+
+```text
+Follow the skill .claude/skills/weekly-report/SKILL.md on main of <owner>/software-factory,
+for the repositories <owner>/<one> and <owner>/<two>. The folder for the reports is <a private folder>.
+```
+
 ## A new version
 
 Change the commit in all four workflows of the repository, in one pull request. Compare them with
