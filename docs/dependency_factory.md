@@ -89,6 +89,6 @@ Python version of the repository, because the check for wheels asks which one is
 
 ```bash
 export GITHUB_REPOSITORY=<owner>/<repository>
-python ../software-factory/src/dependency_factory.py plan --work ../work --include-untested
-python ../software-factory/src/dependency_factory.py resolve --work ../work
+python ../software-factory/src/dark_factory/update_dependencies.py plan --work ../work --include-untested
+python ../software-factory/src/dark_factory/update_dependencies.py resolve --work ../work
 ```

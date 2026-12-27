@@ -22,7 +22,7 @@ It gets facts about an error, and never its text:
 The text of an error can hold private data, such as a customer's message. It can also hold words
 that a stranger wrote to steer an AI (prompt injection). The agent can push to the repository, which
 may be public, so either could do harm. For that reason
-[logfire_investigate.py](../src/logfire_investigate.py) asks Logfire only for the facts, and it
+[errors.py](../src/triggers/errors.py) asks Logfire only for the facts, and it
 leaves out one that does not look as it should.
 
 Some names can come from outside, so they count only if the code of the repository contains them:

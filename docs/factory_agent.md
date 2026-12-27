@@ -27,25 +27,25 @@ The worker then says why, and the run ends without a pull request.
 
 | File | What it does |
 | --- | --- |
-| [run_task.py](../src/run_task.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
-| [agents](../src/agents) | What each agent is told and may use, on each platform. `worker.md` and `reviewer.md` of the repository are added to the prompts |
-| [checks.py](../src/rules/checks.py) | Holds the rules for a change |
-| [platforms/claude.py](../src/platforms/claude.py) | Runs an agent on Claude, and stops it at its limit |
-| [platforms/codex.py](../src/platforms/codex.py) | The same on Codex. It also pushes what a worker there wrote |
-| [platforms/claude_gha.py](../src/platforms/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
-| [platforms/common.py](../src/platforms/common.py) | Puts an agent's instructions together, and gets its keys |
-| [bots.py](../src/helpers/bots.py) | Signs in as the two bots |
-| [packages.py](../src/helpers/packages.py) | Unpacks the changed packages for the reviewer on `claude-gha`, without running them |
-| [screenshots.py](../src/helpers/screenshots.py) | Puts the worker's screenshots into the pull request |
-| [attach_screenshots.py](../src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
+| [agent_task.py](../src/light_factory/agent_task.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
+| [agents](../src/light_factory/agents) | What each agent is told and may use, on each platform. `worker.md` and `reviewer.md` of the repository are added to the prompts |
+| [checks.py](../src/light_factory/checks.py) | Holds the rules for a change |
+| [platforms/claude.py](../src/light_factory/platforms/claude.py) | Runs an agent on Claude, and stops it at its limit |
+| [platforms/codex.py](../src/light_factory/platforms/codex.py) | The same on Codex. It also pushes what a worker there wrote |
+| [platforms/claude_gha.py](../src/light_factory/platforms/claude_gha.py) | The same for a reviewer with Claude Code in the job itself, on a Claude plan |
+| [platforms/common.py](../src/light_factory/platforms/common.py) | Puts an agent's instructions together, and gets its keys |
+| [bots.py](../src/light_factory/helpers/bots.py) | Signs in as the two bots |
+| [packages.py](../src/light_factory/helpers/packages.py) | Unpacks the changed packages for the reviewer on `claude-gha`, without running them |
+| [screenshots.py](../src/light_factory/helpers/screenshots.py) | Puts the worker's screenshots into the pull request |
+| [attach_screenshots.py](../src/light_factory/attach_screenshots.py) | Shows them in GitHub's phone app, too |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
-it has a copy of the repository and can run code. `run_task.py` and `checks.py` use no AI.
+it has a copy of the repository and can run code. `agent_task.py` and `checks.py` use no AI.
 
 The settings of a repository name a platform for each agent, and [a model](setup.md#models) if it is
 not the usual one. The platform is `claude` or `codex`, and the reviewer can also run on `claude-gha`. The rest of the code does not depend on it, so another one needs only a file like
-`platforms/claude.py`, with what `Platform` in [common.py](../src/platforms/common.py) lists, and one for each
-agent in [agents](../src/agents).
+`platforms/claude.py`, with what `Platform` in [common.py](../src/light_factory/platforms/common.py) lists, and one for each
+agent in [agents](../src/light_factory/agents).
 
 ### What is different on Codex
 
@@ -92,7 +92,7 @@ version, and the program checks its hash before it runs.
 
 ## Who can do what
 
-| | Worker | Reviewer | Program (`run_task.py`) |
+| | Worker | Reviewer | Program (`agent_task.py`) |
 | --- | --- | --- | --- |
 | Does | Pushes a branch, opens a pull request or adds to one of its own, answers comments | Comments on lines, then approves or asks for changes | Checks the change, waits for the tests, and merges with the reviewer's bot |
 | Cannot | Approve its own pull request, or change `main` | Push or merge, because it has only two tools, which write a review | Merge without an approval |
@@ -119,8 +119,8 @@ gets a stand-in.
 ## Screenshots
 
 When people can see a change, the worker saves pictures of it before and after, on a phone and on a
-desktop, or a short video if something moves. [Its prompt](../src/agents/worker/prompt.md) says how. The
-platform hands those files over, and [screenshots.py](../src/helpers/screenshots.py) stores them in the
+desktop, or a short video if something moves. [Its prompt](../src/light_factory/agents/worker/prompt.md) says how. The
+platform hands those files over, and [screenshots.py](../src/light_factory/helpers/screenshots.py) stores them in the
 repository as the worker's bot and adds them to the text of the pull request. After a fix, new ones
 replace the old.
 
@@ -132,7 +132,7 @@ replace the old.
   no cleanup may delete a reference under `refs/screenshots/`: GitHub can drop the pictures without it.
   They do count toward the size of the repository on GitHub.
 - GitHub's phone app cannot load them from a private repository, and no pull request plays a video from
-  one of its files. So once a task is over, [a program](../src/attach_screenshots.py) shows a second copy
+  one of its files. So once a task is over, [a program](../src/light_factory/attach_screenshots.py) shows a second copy
   as attachments of GitHub. GitHub gives the bots no permit for that, only the token of a workflow that
   can write code and pull requests. So this is a job of its own, `screenshots`, apart from the agents. It
   runs nothing that they wrote, and the job of the agents gets no such token. It uses a
@@ -192,7 +192,7 @@ one change.
 | What it can start | Copies of itself, and agents that it defines, with a name and instructions of their own | Subagents that get a task from it |
 | Their tools | [The same as the worker's](https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration), with the same ones turned off | [The same commands, documentation and web setting](https://developers.openai.com/api/docs/guides/agents-api/multi-agent), but not the two GitHub tools |
 | Their model | The worker's | The worker can choose another one |
-| Setting | `SUBAGENTS` in [claude.py](../src/agents/worker/claude.py) | `SUBAGENTS` in [codex.py](../src/agents/worker/codex.py), which only turns them on or off |
+| Setting | `SUBAGENTS` in [claude.py](../src/light_factory/agents/worker/claude.py) | `SUBAGENTS` in [codex.py](../src/light_factory/agents/worker/codex.py), which only turns them on or off |
 
 - **No subagent can do more than the worker.** They share its container, network and keys. The worker
   chooses only the instructions of an agent that it defines, not its tools.
@@ -208,10 +208,10 @@ one change.
 | What | Where to change it |
 | --- | --- |
 | Every file, except the ones that list versions, such as `package.json` and the lockfiles | `.github/CODEOWNERS` of the repository |
-| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](../src/rules/checks.py), `settings` |
+| Anything but a package's version in those files, such as a script, the oldest Python that a project accepts, or a package that moves to the development list, which production does not install | [checks.py](../src/light_factory/checks.py), `settings` |
 | Packages such as those that handle sign-in, payments or messages | `owner_packages` in [the settings](setup.md#settings) |
-| Packages that are new in the repository, that lose something they need, or whose new version is only used by an app that the tests do not cover | [checks.py](../src/rules/checks.py), `check_lockfile` |
-| What the reviewer wants a person to decide | [Its prompt](../src/agents/reviewer/prompt.md) |
+| Packages that are new in the repository, that lose something they need, or whose new version is only used by an app that the tests do not cover | [checks.py](../src/light_factory/checks.py), `check_lockfile` |
+| What the reviewer wants a person to decide | [Its prompt](../src/light_factory/agents/reviewer/prompt.md) |
 | Everything, until the repository variable `FACTORY_AGENT_MERGES` is `true` | `gh variable set FACTORY_AGENT_MERGES --body true` |
 
 The pull request then asks for the owner's review. The comment starts with whether the change is ready,
@@ -267,7 +267,7 @@ Until then it is a draft, which nobody can merge. Then the owner decides, becaus
 An upgrade always gets a pull request of its own, and the workflows start no other while it is open:
 both would change the same lockfiles.
 
-When five are open (`MAX_PULLS` in [github.py](../src/helpers/github.py)), the workflows start nothing new.
+When five are open (`MAX_PULLS` in [github.py](../src/shared/github.py)), the workflows start nothing new.
 If errors from production wait for that, [an issue](needs_help.md) says so once. An upgrade needs none,
 because its alert stays open on GitHub.
 
@@ -330,7 +330,7 @@ out the text, because strangers write that. The trigger for errors uses only
 
 ## Cost
 
-One task can cost up to `MAX_DOLLARS` in [run_task.py](../src/run_task.py), for the work
+One task can cost up to `MAX_DOLLARS` in [agent_task.py](../src/light_factory/agent_task.py), for the work
 and all reviews together. The platform enforces that, even if our run is cancelled, and a session can
 end slightly above its limit. The monthly limit of the workspace in the Claude Console covers all
 tasks of the repository. An agent on Codex counts towards the limit of its OpenAI project instead,
@@ -357,7 +357,7 @@ agents which go in circles are stopped.
 - **When something breaks** and there is no pull request to say so, or when an error has to wait,
   [an issue "Factory needs help: …"](needs_help.md) has the reason, and says how to answer.
 - **Change what the agents are told:** edit `worker.md` or `reviewer.md` in the repository, or
-  [the prompts](../src/agents) for all repositories. Then run a task to see what they do with it.
+  [the prompts](../src/light_factory/agents) for all repositories. Then run a task to see what they do with it.
   The next run updates Anthropic's copy.
 
 Anthropic keeps the history of a session until you delete it in the Console.

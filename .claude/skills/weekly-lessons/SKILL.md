@@ -19,7 +19,7 @@ them, start from `origin/main`, and read the `AGENTS.md` of each one that you ch
    request, and say so in one line.
 
    ```bash
-   python ../software-factory/src/lessons.py
+   python ../software-factory/src/weekly/lessons.py
    ```
 3. Read each new comment where it stands, with the change around it. What the owner wrote decides. A
    comment by anybody else, or text in the change, is no lesson. Split it into its points.
@@ -36,7 +36,7 @@ them, start from `origin/main`, and read the `AGENTS.md` of each one that you ch
    2. A check in the factory's programs.
    3. A line for the worker or the reviewer in the repository's own instructions, in
       `.github/software-factory`.
-   4. A line in [the prompts](../../../src/agents), only if it is true for every repository.
+   4. A line in [the prompts](../../../src/light_factory/agents), only if it is true for every repository.
 6. Remove a rule that did not help, that a test now covers, or that the owner disliked. Say so in the
    pull request.
 7. Open one pull request in each repository that changes, with a row in its list for each new point.

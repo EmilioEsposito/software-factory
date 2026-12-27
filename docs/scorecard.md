@@ -1,12 +1,12 @@
 # How well the factory does
 
-[scorecard.py](../src/scorecard.py) reads what GitHub already has about the pull requests of the
+[scorecard.py](../src/weekly/scorecard.py) reads what GitHub already has about the pull requests of the
 factory, and prints a report. It stores nothing and uses no AI. Run it in the folder of a repository
 that uses the factory, with a clone of this one beside it. It takes less than a minute.
 
 ```bash
 git fetch origin main
-python ../software-factory/src/scorecard.py
+python ../software-factory/src/weekly/scorecard.py
 ```
 
 `--json` prints the same facts for another program. GitHub deletes the log of a run after 90 days,
@@ -27,7 +27,7 @@ The report can name things from a private repository. Do not put it into a publi
 | Failed on main after the merge | A workflow that failed for that commit, or a deploy from `deploys` in the settings | The reason. It can be something else that broke at the same time |
 | Changed again within 14 days | A later commit that rewrote or removed one of its lines. A title such as "Fix …" or "Revert …" is counted as a repair | The reason, so read those commits. A repair in another place does not show |
 | Cost | What each run printed. A reviewer on a Claude plan counts apart, because nobody pays that | A review on Codex for which OpenAI gave no price |
-| Proof | The words that [the worker's instructions](../src/agents/worker/prompt.md) ask for | If the proof is any good. The reviewer judges that |
+| Proof | The words that [the worker's instructions](../src/light_factory/agents/worker/prompt.md) ask for | If the proof is any good. The reviewer judges that |
 
 A run that stopped has one of two labels. "The factory broke" means a mistake in this code or in a
 service that it uses, and says nothing about the agents. "Stopped early" is everything else.
@@ -62,4 +62,4 @@ owner's account.
 The table "Each kind of change" puts these together. The files decide the kind, not the title. It
 is the evidence for letting one kind merge without the owner, or for taking that back. The program
 decides nothing: that stays in [`CODEOWNERS`](setup.md) and in
-[checks.py](../src/rules/checks.py), and changing those needs the owner's yes.
+[checks.py](../src/light_factory/checks.py), and changing those needs the owner's yes.
