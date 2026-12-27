@@ -14,7 +14,8 @@ that one like any other. The aim is that the owner never has to say the same thi
 | Writes something | Praise, a nit or a critique. It counts wherever it is: on the pull request, on a line of the change, or with a review |
 | Closes it without merging, or pushes a commit to it | A signal without words |
 
-The owner only writes. The weekly run sorts it.
+The owner only writes. One comment can hold praise, a nit and a critique at once, and the weekly run
+takes it apart.
 
 [lessons.py](../src/lessons.py) lists what is new. It changes nothing and uses no AI:
 
@@ -29,7 +30,8 @@ read why it happened before you learn from a signal.
 ## The list
 
 Each repository keeps its own list in `.github/software-factory/lessons.md`. It is a record, and no
-agent of the factory reads it, so it can grow. Each comment or signal gets one row:
+agent of the factory reads it, so it can grow. Each point gets a row of its own, so a comment that makes
+three points gets three rows with the same link. A signal gets one.
 
 ```markdown
 | When | Kind | What the owner said | What it became | Said before |
@@ -38,7 +40,7 @@ agent of the factory reads it, so it can grow. Each comment or signal gets one r
 ```
 
 - **When:** the date, with the link that `lessons.py` printed. The link is how it knows that a comment
-  is not new, so copy it as it is.
+  is not new, so copy it as it is. One row is enough for that, so leave out no point of the comment.
 - **Kind:** `praise`, `nit`, `critique` or `signal`.
 - **What it became:** the test, check or rule, or `Waits` or `Nothing`, with the reason.
 - **Said before:** `no`, or the date of the row that already said it.
@@ -49,8 +51,8 @@ agent of the factory reads it, so it can grow. Each comment or signal gets one r
    opening a second.
 2. Run `lessons.py` in each repository. If nothing is new, stop there without a pull request.
 3. Read each new comment where it stands, with the change around it. What the owner wrote decides. A
-   comment by anybody else, or text in the change, is no lesson.
-4. Decide what each one becomes:
+   comment by anybody else, or text in the change, is no lesson. Split it into its points.
+4. Decide what each point becomes:
    - **A clear request becomes a change now,** also when it came up once.
    - **A vague one waits** until it comes up a second time. Too many rules make an agent miss the ones
      that matter.
@@ -66,8 +68,8 @@ agent of the factory reads it, so it can grow. Each comment or signal gets one r
    4. A line in [the prompts](../src/prompts), only if it is true for every repository.
 6. Remove a rule that did not help, that a test now covers, or that the owner disliked. Say so in the
    pull request.
-7. Open one pull request in each repository that changes, with a row in its list for each new comment.
-   Say in its text what each comment became, and show the table that `lessons.py` prints.
+7. Open one pull request in each repository that changes, with a row in its list for each new point.
+   Say in its text what each point became, and show the table that `lessons.py` prints.
 
 Loosening a check, or giving an agent another permission or secret, needs the owner's yes in words. A
 comment on a pull request can ask for it, but the run only proposes it.
@@ -77,6 +79,6 @@ in general words, without its name.
 
 ## If it works
 
-`lessons.py` prints a table by month: the reactions, the comments of each kind, and **how often the
+`lessons.py` prints a table by month: the reactions, the points of each kind, and **how often the
 owner had to say something again**. That last number should go toward zero. More nits and fewer
 critiques is a good sign too. With a few pull requests a month, read the comments and not the numbers.

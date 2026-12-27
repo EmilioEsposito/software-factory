@@ -48,6 +48,13 @@ def test_the_owners_words_are_new_until_their_link_is_in_the_list(hub):
     assert new not in lessons.report("o/r", pulls, known)
 
 
+def test_one_comment_can_make_several_points(hub):
+    kinds = ("praise", "nit", "critique")
+    known = lessons.read_list(HEAD + "".join(row(link="comment", kind=kind) for kind in kinds))
+    text = lessons.report("o/r", [lessons.read_pull("o/r", PULL)], known)
+    assert "| 2026-01 | 0 | 0 | 0 | 1 | 1 | 1 | 0 | 0 |" in text and "Too blue." not in text
+
+
 def test_what_the_owner_did_without_words_is_listed_too(hub, monkeypatch):
     assert links(PULL) == ["comment"]
     hub["issues/9/reactions"] = [{"user": OWNER, "content": "-1"}]
