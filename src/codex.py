@@ -196,6 +196,7 @@ class Agent:
         self.kind, self.bot, self.limit, self.model = kind, bot, cents, model
         self.id = self.vault = self.file = self.last_turn = None
         self.answered, self.to_open = set(), None
+        self.said = None  # its last message, if we had to ask for its commits after that
         self.updates = 0  # how often the container got what is new on GitHub
         # The session is gone at the end, so all that the owner can look at is the run.
         run = f"{bot.repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
@@ -258,15 +259,15 @@ class Agent:
         sessions = self.client.beta.agents.sessions
         self.limit = cents
         self.check_limit(sessions.update(self.id, spend_control={"limit": cents}))
-        text = f"{self.send_news()}{text}"
-        said = {
-            "type": "message",
-            "role": "user",
-            "content": [{"type": "input_text", "text": text}],
-        }
-        event = {"type": "agent.session.input.message", "input": [said]}
-        sessions.events.create(self.id, events=[event])
+        self.tell(f"{self.send_news()}{text}")
         return self.finish()
+
+    def tell(self, text: str) -> None:
+        self.said = None
+        content = [{"type": "input_text", "text": text}]
+        message = {"type": "message", "role": "user", "content": content}
+        event = {"type": "agent.session.input.message", "input": [message]}
+        self.client.beta.agents.sessions.events.create(self.id, events=[event])
 
     def finish(self) -> str:
         """Wait until the agent stops, and return DONE or why it stopped early."""
@@ -365,8 +366,12 @@ class Agent:
 
     def hand_over(self) -> None:
         """Push the worker's commits to GitHub, and open the pull request that it asked for."""
-        before, pull, self.to_open = self.tips(), self.to_open, None
-        if bundle := github.wait_for(self.output, minutes=3 if pull else 1):
+        before, pull = self.tips(), self.to_open
+        bundle = github.wait_for(self.output, minutes=1)
+        if pull and not bundle:
+            bundle = self.ask_for_output()
+        self.to_open = None
+        if bundle:
             # Only into Git's store, so nothing the agent wrote is on disk where it could run. Git
             # checks each object, and refuses a branch that lost a commit.
             take = ("-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags")
@@ -409,6 +414,21 @@ class Agent:
             return any(file.path == OUTPUT for file in files.list(self.container, path=folder))
         except OpenAIError:
             return True  # it shows when the worker stops
+
+    def ask_for_output(self) -> Path | None:
+        """Get the file again. A worker can take it for a leftover and delete it before it stops."""
+        said = self.last_message()
+        self.tell(
+            f"Your commits did not arrive, because OpenAI did not publish `{OUTPUT}`. Run this:\n\n"
+            f"```bash\ngit -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main\n"
+            "```\n\nDo nothing else, and leave the file there. Then say in one sentence what had "
+            "happened to it."
+        )
+        if (stopped := self.wait()) != DONE:
+            raise FactoryError(f"asked for its commits again, it stopped: {stopped}")
+        github.report(f"The worker had to write its commits again: {self.last_words()}")
+        self.said = said
+        return github.wait_for(self.output, minutes=3)
 
     def published(self) -> str:
         found = self.client.beta.agents.sessions.artifacts.list(self.id)
@@ -464,6 +484,8 @@ class Agent:
         return self.limit
 
     def last_message(self) -> str:
+        if self.said is not None:
+            return self.said
         for item in self.client.beta.agents.sessions.items.list(self.id, order="desc"):
             if item.type == "message" and item.role == "assistant":
                 return item.output_text
