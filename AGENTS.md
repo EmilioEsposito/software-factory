@@ -27,6 +27,9 @@ code cannot show, for people and for coding agents.
 
 - [docs/roadmap.md](docs/roadmap.md) says what may come next. Update it in the change that finishes,
   adds or drops an item.
+- What the factory does again and again belongs in this repository, as a program, a workflow or a skill in
+  `.claude/skills`, so that a fork gets it too. A scheduled task elsewhere only names the skill, the
+  repositories and a folder. A monitor for a few days may live outside.
 - A plan or decision that was written elsewhere, such as in a Claude project, gets a summary and a link
   in this repository. Someone who has only the code has to be able to find it.
 
