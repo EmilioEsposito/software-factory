@@ -64,8 +64,8 @@ otherwise the run stops and says what OpenAI published.
 A worker that is stopped early, for example at its limit, gets one more message if it had pushed something:
 write that file again, for at most 25 cents more. So what it had pushed still gets to GitHub.
 
-The session stays in [OpenAI's logs](https://platform.openai.com/logs?api=agents) for 30 days, with the ID
-that the run names. The program deletes the token and the file with the repository at the end. OpenAI
+The session stays in [OpenAI's logs](https://platform.openai.com/logs?api=agents) for 30 days, and the
+run links to it. The program deletes the token and the file with the repository at the end. OpenAI
 stops the container of an idle session itself. The program deletes a session that could still be at work, but
 cancelling a run skips that. Then delete it by hand.
 

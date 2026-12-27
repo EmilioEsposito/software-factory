@@ -54,7 +54,7 @@ PREPARED = "/tmp/container.log"
 WRITE = f"git -C {COPY} bundle create {OUTPUT} --branches='factory-agent/*' --not main"
 MORE_CENTS = 25  # for a worker that was stopped at its limit, to hand over what it had pushed
 KEEP_MINUTES = 30 * 24 * 60  # how long the owner can open a session, which is OpenAI's maximum
-SESSIONS = "https://platform.openai.com/logs?api=agents"
+SESSIONS = "https://platform.openai.com/logs"
 
 # What the worker's `origin` does with a push. GitHub has the same rules, and the program checks what
 # comes out, so these are only here to tell the worker at once.
@@ -236,9 +236,6 @@ class Agent:
         self.said = None  # its last message, if we had to ask for its commits after that
         self.updates = 0  # how often the container got what is new on GitHub
         self.at_rest = False  # whether nothing runs in its session
-        # OpenAI does not say how to link to one session. The run names it.
-        run = f"{bot.repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-        self.link = f"{os.environ['GITHUB_SERVER_URL']}/{run}"
         self.temporary = tempfile.TemporaryDirectory()
         self.client = sign_in()
         try:
@@ -246,7 +243,7 @@ class Agent:
         except BaseException:
             self.close()  # nobody else knows about what is there already
             raise
-        github.report(f"The {kind} is at work on Codex, in session `{self.id}` of {SESSIONS}")
+        github.report(f"The {kind} is at work: {self.link}")
 
     def start(self, commit: str, title: str, text: str, keys: dict[str, str]) -> None:
         agents, kind, bot = self.client.beta.agents, self.kind, self.bot
@@ -277,6 +274,7 @@ class Agent:
             vault_ids=[self.vault],
         )
         self.id, self.container = session.id, session.environment.id
+        self.link = f"{SESSIONS}/{self.id}?api=agents"
         self.check_limit(session)
 
     def check_limit(self, session) -> None:
