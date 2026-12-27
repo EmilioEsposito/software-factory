@@ -58,7 +58,7 @@ code cannot show, for people and for coding agents.
   `uv lock --script src/helpers/read_keys.py --upgrade`.
 - Each platform has a file in `src/platforms`, which is the only code that knows it. A new one gets another
   file, with a class that fits `Platform` in `src/platforms/common.py`, one line in `PLATFORMS` in
-  `src/factory_agent.py`, and a file in the folder of each agent that can run there.
+  `src/run_task.py`, and a file in the folder of each agent that can run there.
 - What an agent may use on a platform belongs in its folder in `src/agents`, not in `src/platforms`. The files
   of one agent use the same names, so that a difference between the platforms is easy to see.
 - A setting is required and has no default. A missing name stops the run, so that nothing is skipped

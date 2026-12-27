@@ -83,7 +83,7 @@ Codex. Anthropic's console shows a copy, which each run overwrites.
 ```text
 src
 ├── dependency_factory.py     factory-dependencies: picks, makes and merges the routine updates
-├── factory_agent.py          factory-agent: takes one task from its first message to the merge
+├── run_task.py               factory-agent: takes one task from its first message to the merge
 ├── issue_task.py             factory-issues: gives an issue to the agent, if the owner wrote it
 ├── logfire_investigate.py    factory-errors: finds the errors for the agent
 │

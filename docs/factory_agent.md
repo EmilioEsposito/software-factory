@@ -27,7 +27,7 @@ The worker then says why, and the run ends without a pull request.
 
 | File | What it does |
 | --- | --- |
-| [factory_agent.py](../src/factory_agent.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
+| [run_task.py](../src/run_task.py) | Runs the loop in GitHub Actions: starts the agents, waits for the tests, merges |
 | [agents](../src/agents) | What each agent is told and may use, on each platform. `worker.md` and `reviewer.md` of the repository are added to the prompts |
 | [checks.py](../src/rules/checks.py) | Holds the rules for a change |
 | [platforms/claude.py](../src/platforms/claude.py) | Runs an agent on Claude, and stops it at its limit |
@@ -40,7 +40,7 @@ The worker then says why, and the run ends without a pull request.
 | [attach_screenshots.py](../src/attach_screenshots.py) | Shows them in GitHub's phone app, too |
 
 The agents are Claude Managed Agents. Anthropic runs the model and gives each one a container, where
-it has a copy of the repository and can run code. `factory_agent.py` and `checks.py` use no AI.
+it has a copy of the repository and can run code. `run_task.py` and `checks.py` use no AI.
 
 The settings of a repository name a platform for each agent, and [a model](setup.md#models) if it is
 not the usual one. The platform is `claude` or `codex`, and the reviewer can also run on `claude-gha`. The rest of the code does not depend on it, so another one needs only a file like
@@ -92,7 +92,7 @@ version, and the program checks its hash before it runs.
 
 ## Who can do what
 
-| | Worker | Reviewer | Program (`factory_agent.py`) |
+| | Worker | Reviewer | Program (`run_task.py`) |
 | --- | --- | --- | --- |
 | Does | Pushes a branch, opens a pull request or adds to one of its own, answers comments | Comments on lines, then approves or asks for changes | Checks the change, waits for the tests, and merges with the reviewer's bot |
 | Cannot | Approve its own pull request, or change `main` | Push or merge, because it has only two tools, which write a review | Merge without an approval |
@@ -321,7 +321,7 @@ out the text, because strangers write that. The trigger for errors uses only
 
 ## Cost
 
-One task can cost up to `MAX_DOLLARS` in [factory_agent.py](../src/factory_agent.py), for the work
+One task can cost up to `MAX_DOLLARS` in [run_task.py](../src/run_task.py), for the work
 and all reviews together. The platform enforces that, even if our run is cancelled, and a session can
 end slightly above its limit. The monthly limit of the workspace in the Claude Console covers all
 tasks of the repository. An agent on Codex counts towards the limit of its OpenAI project instead,

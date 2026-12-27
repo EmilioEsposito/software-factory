@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tell the owner that a task of the agents failed: the last step of its job.
 
-It is a program of its own, because a mistake in the settings stops `factory_agent.py` before its
+It is a program of its own, because a mistake in the settings stops `run_task.py` before its
 first line. So nothing here may need the settings.
 """
 
@@ -12,7 +12,7 @@ from helpers import github, needs_help, settings
 
 def main() -> None:
     reason = os.environ["REASON"]
-    if not reason:  # `factory_agent.py` gives one, unless it could not even start.
+    if not reason:  # `run_task.py` gives one, unless it could not even start.
         reason = "the run stopped early"
         try:
             settings.load()

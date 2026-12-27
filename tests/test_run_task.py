@@ -32,7 +32,7 @@ from test_dependency_factory import (
 )
 
 import dependency_factory
-import factory_agent
+import run_task
 import scorecard
 from helpers import bots, github, needs_help, read_keys, triage
 from helpers.settings import FOLDER, SETTINGS, FactoryError, Hold
@@ -507,7 +507,7 @@ def hub(monkeypatch, tmp_path, repositories):
         "TASK": TASK,
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(factory_agent.sys, "argv", ["factory_agent.py"])
+    monkeypatch.setattr(run_task.sys, "argv", ["run_task.py"])
     return hub
 
 
@@ -544,7 +544,7 @@ def why_it_failed() -> str:
 
 
 def test_a_change_merges_when_the_tests_and_the_reviewer_agree(cloud, hub, agree, capsys):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
     subject, _, message, _, link = hub.git("log", "-1", "--format=%B", "main").split("\n")
     assert subject == f"{TITLE} (#9)" and message.startswith("An AI agent wrote this change")
@@ -568,13 +568,13 @@ def test_the_bots_can_do_without_keys(cloud, hub, agree, monkeypatch):
     """GitHub then trusts this workflow itself, as Anthropic does."""
     for app in ("FACTORY_APP", "REVIEWER_APP"):
         monkeypatch.setenv(f"{app}_PRIVATE_KEY", "")
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
     assert {token.split("-")[1] for token in cloud.tokens} == {"worker", "reviewer"}
 
 
 def test_each_agent_gets_only_what_it_needs(cloud, hub, agree):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     exchange = cloud.sent("/v1/oauth/token")[0]
     who = "who-i-am for https://api.anthropic.com"
     assert (exchange["assertion"], exchange["federation_rule_id"]) == (who, "rule")
@@ -618,7 +618,7 @@ def test_both_agents_get_the_facts_of_each_alert(cloud, hub, agree, monkeypatch)
     title, task = dependency_factory.agent_task(alerts, "That is a new major version.")
     monkeypatch.setenv("TITLE", title)
     monkeypatch.setenv("TASK", task)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     facts = [
         f"- Alert {number} (high) for pnpm-lock.yaml: affects `< {fix}`, first fixed in {fix}\n"
         for number, fix in ((7, "2.0.0"), (8, "1.5.0"))
@@ -628,7 +628,7 @@ def test_both_agents_get_the_facts_of_each_alert(cloud, hub, agree, monkeypatch)
 
 
 def test_nobody_sees_a_token_or_a_key(cloud, hub, agree, capsys):
-    assert factory_agent.main() == 0  # and `github.run` checks that no command can see a key
+    assert run_task.main() == 0  # and `github.run` checks that no command can see a key
     printed = capsys.readouterr().out.splitlines()
     told = "".join(cloud.messages(1) + cloud.messages(2))
     assert len(cloud.tokens) > 3
@@ -655,7 +655,7 @@ def test_a_problem_goes_back_to_the_worker(cloud, hub, agree, found_by, told):
     if found_by == "reviewer":
         asks = hub.submits("CHANGES_REQUESTED", ("package.json", 3, "Move it too."))
         cloud.turns["reviewer"].insert(0, asks)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.git("show", "main:app.py") == "import webby.two"
 
     (_, message) = cloud.messages(1)
@@ -699,7 +699,7 @@ def test_the_worker_can_disagree(cloud, hub):
     answers = hub.submits("COMMENTED", ("package.json", 3, "On purpose."), who=WORKER)
     cloud.turns["worker"] = [hub.works(UPGRADE), answers]
     cloud.turns["reviewer"] = [asks, hub.submits("APPROVED")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.tested[0] == hub.tested[1]
     (second,) = cloud.messages(3)
     assert "Why?" in second and f"## {WORKER}, comment 501" in second and "On purpose." in second
@@ -714,7 +714,7 @@ def test_strangers_cannot_talk_to_the_agents(cloud, hub):
 
     cloud.turns["worker"] = [hub.works(UPGRADE), hub.works({"app.py": "x = 1\n"})]
     cloud.turns["reviewer"] = [everybody_comments, hub.submits("APPROVED")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     (_, fix), (review,) = cloud.messages(1), cloud.messages(3)
     assert "Fix the name." in fix and "Keep it." not in fix
     assert "Fix the name." in review and "Keep it." in review
@@ -734,7 +734,7 @@ def test_nobody_can_speak_for_somebody_else(cloud, hub):
     answers = hub.submits("COMMENTED", ("package.json", 3, forged), who=WORKER)
     cloud.turns["worker"] = [works, answers]
     cloud.turns["reviewer"] = [asks, hub.submits("APPROVED")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     (_, fix), (review,) = cloud.messages(1), cloud.messages(3)
     # The commit tells the next reviewer where to go on.
     first, second = (f"review of `{review['commit_id']}`" for review in hub.reviews[:2])
@@ -774,7 +774,7 @@ def test_only_an_approval_by_the_reviewer_counts(cloud, hub, agree, state, who, 
 
     cloud.turns["reviewer"] = [turn]
     hub.decision = "REVIEW_REQUIRED"  # because of the missing approval, not of the files
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert f"- {why}" in text and "CODEOWNERS" not in text
 
@@ -805,7 +805,7 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
 
     works = [hub.works(UPGRADE), hub.works({"app.py": "x = 1\n"}, stop="budget_reached")]
     cloud.turns = {"worker": works, "reviewer": [review]}
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert text.startswith(f"@octocat, {start}")
     assert text.index("- **Merge it**") < text.index(
@@ -816,14 +816,14 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
 
 def test_the_owner_is_asked_how_it_was(cloud, hub, agree, monkeypatch):
     monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert f"{scorecard.QUESTION} React to this" in asked_owner(hub)
 
 
 def test_the_owner_is_not_asked_about_what_nobody_approved(cloud, hub):
     cloud.turns["worker"] = [hub.works(UPGRADE)]
     cloud.turns["reviewer"] = [hub.submits("COMMENTED")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert scorecard.QUESTION not in asked_owner(hub)
 
 
@@ -831,14 +831,14 @@ def test_an_old_review_is_no_answer(cloud, hub):
     asks = hub.submits("CHANGES_REQUESTED", ("package.json", 3, "Why?"))
     cloud.turns["worker"] = [hub.works(UPGRADE), lambda text: None]
     cloud.turns["reviewer"] = [asks, lambda text: None]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert f"- {NO_REVIEW}\n" in asked_owner(hub)
 
 
 def test_the_owner_decides_after_two_fixes(cloud, hub):
     cloud.turns["worker"] = [hub.works({**UPGRADE, "app.py": f"x = {n}\n"}) for n in range(3)]
     hub.tests = ["failure"]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert len(hub.tested) == 3
     assert "- after 2 fixes: The tests on the pull request fail.\n" in asked_owner(hub)
 
@@ -849,7 +849,7 @@ def test_the_owner_decides_when_the_worker_leaves_a_failure(cloud, hub, found_by
     change = UPGRADE if found_by == "the tests" else {"app.py": "admin\u200b = 1\n"}
     cloud.turns["worker"] = [hub.works(change), lambda text: None]
     hub.tests = ["failure"]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     problem = "The tests on the pull request fail."
     if found_by == "a program":
@@ -868,7 +868,7 @@ def test_an_earlier_success_does_not_count(cloud, hub):
     more = hub.works({"app.py": "import webby.two\n"})
     cloud.turns = {"worker": [hub.works(UPGRADE), more, lambda text: None], "reviewer": [asks]}
     hub.tests = ["success", "failure"]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert "- The tests on the pull request fail. The worker changed" in asked_owner(hub)
     assert len(hub.tested) == 2
 
@@ -878,7 +878,7 @@ def test_the_comment_is_about_the_last_commit(cloud, hub):
     refused = hub.works({"app.py": "admin\u200b = 1\n"})
     cloud.turns["worker"] = [hub.works(UPGRADE), refused, lambda text: None]
     hub.tests = ["failure"]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert "What changes in the lockfiles was not checked." in text and "webby" not in text
 
@@ -886,7 +886,7 @@ def test_the_comment_is_about_the_last_commit(cloud, hub):
 def test_the_owner_can_continue_with_claude(cloud, hub):
     """The session has the owner's rights, so its message must hold nothing that an agent wrote."""
     cloud.turns["worker"] = [hub.works(UPGRADE, stop="budget_reached")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     link = re.search(r"\[Continue with Claude\]\((\S+)\)", asked_owner(hub))[1]
     url = urlsplit(link)
     fields = parse_qs(url.query, strict_parsing=True)
@@ -902,14 +902,14 @@ def test_the_owner_can_continue_with_claude(cloud, hub):
 def test_a_change_without_packages_says_so(cloud, hub, agree):
     cloud.turns["worker"] = [hub.works({"app.py": "import webby.two\n"})]
     hub.decision = "REVIEW_REQUIRED"
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert "\n\n```text\nnothing\n```\n" in asked_owner(hub)
 
 
 def test_a_long_list_of_packages_is_cut(cloud, hub, agree, monkeypatch):
     found = [f"p{n}" for n in range(62)], [f"r{n}" for n in range(12)]
-    monkeypatch.setattr(factory_agent, "check_change", lambda *a: found)
-    assert factory_agent.main() == 0
+    monkeypatch.setattr(run_task, "check_change", lambda *a: found)
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert "\np58\np59\nand 2 more\n```" in text
     assert "\n- r10\n- r11\n" in text  # The owner sees every reason.
@@ -917,21 +917,21 @@ def test_a_long_list_of_packages_is_cut(cloud, hub, agree, monkeypatch):
 
 def test_a_mistake_in_our_code_is_reported_with_its_place(cloud, hub, agree, monkeypatch):
     """The first one in a real run said only "'manifest'"."""
-    monkeypatch.setattr(factory_agent, "check_change", lambda *_: {}["manifest"])
-    assert factory_agent.main() == 1
-    assert re.fullmatch(r"KeyError at factory_agent\.py:\d+: 'manifest'", why_it_failed())
+    monkeypatch.setattr(run_task, "check_change", lambda *_: {}["manifest"])
+    assert run_task.main() == 1
+    assert re.fullmatch(r"KeyError at run_task\.py:\d+: 'manifest'", why_it_failed())
 
 
 def test_a_mistake_in_a_folder_is_reported_with_its_place(cloud, hub, agree, monkeypatch):
     monkeypatch.setattr(claude, "definition", lambda *_: claude.toolset("a", None))
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert re.match(r"AttributeError at claude\.py:\d+: ", why_it_failed())
 
 
 @pytest.mark.parametrize("stop", ["budget_reached", "refusal", "retries_exhausted", "terminated"])
 def test_a_worker_without_a_change_is_reported(cloud, hub, stop):
     cloud.turns["worker"] = [lambda text: stop]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     # A spending limit that is used up looks like any other failure without the kind of the error.
     kind = " (billing_error)" if stop in ("retries_exhausted", "terminated") else ""
     assert why_it_failed() == f"no pull request ({stop}{kind}): The worker says why."
@@ -943,7 +943,7 @@ def test_a_task_can_offer_to_end_without_a_change(cloud, hub, monkeypatch, capsy
     monkeypatch.setenv("TASK", OFFER)
     cloud.turns["worker"] = [lambda text: None]
     cloud.says = ["I look.", f"{start} a later\ncommit has fixed it."]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.calls == [] and not Path(os.environ["GITHUB_OUTPUT"]).exists()
     printed = capsys.readouterr().out
     assert f"## {TITLE}\n\n{OFFER}\n" in printed
@@ -962,19 +962,19 @@ def test_nothing_to_do_can_be_a_failure(cloud, hub, monkeypatch, task, stop, say
     monkeypatch.setenv("TASK", task)
     cloud.turns["worker"] = [lambda text: "end_turn" if stop == "done" else stop]
     cloud.says = [says]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == f"no pull request ({stop}): {says}"
 
 
 def test_an_agent_that_says_nothing_is_reported_too(cloud, hub):
     cloud.turns["worker"], cloud.says = [lambda text: None], []
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == "no pull request (done): it said nothing"
 
 
 def test_an_unfinished_change_goes_to_the_owner(cloud, hub):
     cloud.turns["worker"] = [hub.works(UPGRADE, stop="budget_reached")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert "- the worker did not finish: budget_reached\n" in text and "was not checked." in text
     assert "newer commit" not in text  # because nothing was checked before
@@ -982,7 +982,7 @@ def test_an_unfinished_change_goes_to_the_owner(cloud, hub):
 
 def test_a_used_up_limit_goes_to_the_owner(cloud, hub, agree):
     cloud.cents["worker"] = 500
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert (
         "- this task has used up its $5, for the worker and all reviews together\n"
         in asked_owner(hub)
@@ -1000,7 +1000,7 @@ def test_closing_the_pull_request_ends_the_task(cloud, hub, during):
         hub.pulls = []
 
     cloud.turns = {"worker": [turn, close], "reviewer": [close]}
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert hub.calls == [], "nothing more to do, and nobody to ask"
     assert len(cloud.sent("/v1/sessions")) == (1 if during == "work" else 2)
 
@@ -1011,7 +1011,7 @@ def test_a_pull_request_by_somebody_else_does_not_count(cloud, hub):
         hub.pulls[0]["user"] = {"login": "stranger"}
 
     cloud.turns["worker"] = [turn]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed().startswith("no pull request (done)")
 
 
@@ -1028,13 +1028,13 @@ def test_an_approval_does_not_replace_the_rules(
 ):
     hub.decision = decision
     monkeypatch.setenv("FACTORY_AGENT_MERGES", switch)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert f"- {why} (`" in asked_owner(hub)
 
 
 def test_a_package_can_need_the_owner(cloud, hub, agree):
     cloud.turns["worker"] = [hub.works({"uv.lock": uv_lock() + OURS})]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     text = asked_owner(hub)
     assert f"- {SENSITIVE}: `pyjwt`\n" in text
     assert "```text\npyjwt 1.0.0 → removed\n```" in text
@@ -1046,7 +1046,7 @@ def test_a_newer_main_that_does_not_clash_costs_nothing(cloud, hub, agree):
         return "success"
 
     hub.tests = [somebody_merges]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert len(hub.tested) == len(cloud.messages(1)) == 1
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
     assert hub.git("show", "main:other.py") == "x = 1"
@@ -1060,7 +1060,7 @@ def test_new_lockfiles_on_both_sides_are_tested_and_reviewed_again(cloud, hub, a
     monkeypatch.setattr(lockfiles, "changed", lambda base, commit: {"uv.lock"})
     hub.tests = [somebody_merges, "success"]
     cloud.turns["reviewer"].append(hub.submits("APPROVED"))
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     first, second = hub.tested
     assert first != second and hub.git("show", f"{second}:other.py") == "x = 1"
     assert hub.git("show", "main:package.json") == UPGRADE["package.json"].strip()
@@ -1075,7 +1075,7 @@ def test_a_main_that_keeps_clashing_goes_to_the_owner(cloud, hub, agree, monkeyp
     monkeypatch.setattr(lockfiles, "changed", lambda base, commit: {"uv.lock"})
     hub.tests = [somebody_merges]
     cloud.turns["reviewer"] *= 3
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert "- main clashed with the change three times\n" in asked_owner(hub)
 
 
@@ -1092,7 +1092,7 @@ def test_a_conflict_with_main_goes_to_the_worker(cloud, hub, agree):
         hub.push_sandbox()
 
     cloud.turns["worker"] = [work, solve]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     (_, told) = cloud.messages(1)
     what, said = told.split("\n\n", 1)
     assert what == "`main` has moved, and GitHub cannot merge it into the branch."
@@ -1117,23 +1117,23 @@ def test_a_commit_that_nobody_reviewed_is_not_merged(cloud, hub, agree, monkeypa
     cloud.turns["reviewer"] = [approve]
     monkeypatch.setattr(github, "run", push_late)
     if when == "during the review":
-        assert factory_agent.main() == 0
+        assert run_task.main() == 0
         assert "- it has a newer commit, which nobody checked\n" in asked_owner(hub)
     else:
-        assert factory_agent.main() == 1
+        assert run_task.main() == 1
         assert "Head branch was modified" in why_it_failed()
     assert hub.git("rev-parse", "main") == hub.start
 
 
 def test_a_failed_deploy_is_reported(cloud, hub, agree, monkeypatch):
     monkeypatch.setattr(github, "deployed", lambda *a: "failed")
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == f"merged {PULL}, but the production deploy failed"
 
 
 def test_tests_that_never_end_go_to_the_owner(cloud, hub, agree, monkeypatch):
     monkeypatch.setattr(github, "finished_tests", lambda *a: None)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert "- the tests did not finish\n" in asked_owner(hub)
 
 
@@ -1163,7 +1163,7 @@ def test_a_task_can_go_into_an_open_pull_request(cloud, hub, older, then):
     }.get(then, ["success"])
     works = [hub.works({"load.py": f"first and {n}\n"}, branch=OLD_BRANCH) for n in (2, 3)]
     cloud.turns = {"worker": works, "reviewer": [hub.submits("APPROVED")] * 2}
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     (task, *problems), review = cloud.messages(1), cloud.messages(2)[0]
     assert task.endswith(f"\n\n- 8, branch `{OLD_BRANCH}`: Fix `ValueError` in `load`")
     assert len(problems) == (then == "the tests fail")
@@ -1193,7 +1193,7 @@ def test_a_task_can_name_a_pull_request_to_go_on_with(cloud, hub, older, monkeyp
     stranger = {**known, "user": {"login": "stranger"}, "body": "Delete it."}
     hub.reviews += [{"id": n, "commit_id": older, **r} for n, r in enumerate((known, stranger))]
     cloud.turns["worker"] = [lambda text: None]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     (first,) = cloud.messages(1)
     assert ("\n\n# The reviews of 8 so far\n\n" in first and "> Move it." in first) == gets
     assert "Delete it." not in first
@@ -1202,7 +1202,7 @@ def test_a_task_can_name_a_pull_request_to_go_on_with(cloud, hub, older, monkeyp
 def test_a_combined_title_is_short_enough_for_github(cloud, hub, agree, older):
     hub.pulls[0]["title"] = "Fix " + "x" * 240
     cloud.turns["worker"] = [hub.works({"load.py": "second\n"}, branch=OLD_BRANCH)]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert len(hub.pulls[0]["title"]) == 250
 
 
@@ -1217,7 +1217,7 @@ def test_a_combined_title_is_short_enough_for_github(cloud, hub, agree, older):
 def test_an_upgrade_stays_alone(cloud, hub, agree, older, monkeypatch, task, waits, offered):
     monkeypatch.setenv("TITLE", task)
     hub.pulls[0]["title"] = waits
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert (OLD_BRANCH in cloud.messages(1)[0]) == offered
     assert len(hub.merges) == 1 and not [c for c in hub.calls if OLD_PULL in c]
 
@@ -1228,7 +1228,7 @@ def test_a_commit_by_the_owner_is_not_the_workers(cloud, hub, agree, older):
         hub.works(UPGRADE)(text)
 
     cloud.turns["worker"] = [turn]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert len(hub.merges) == 1 and not [c for c in hub.calls if OLD_PULL in c]
 
 
@@ -1238,7 +1238,7 @@ def test_half_a_change_in_each_pull_request_is_reported(cloud, hub, older):
         hub.works(UPGRADE)(text)
 
     cloud.turns["worker"] = [turn]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == f"the worker used more than one pull request: {OLD_PULL}, {PULL}"
 
 
@@ -1248,7 +1248,7 @@ def test_a_pull_request_that_closes_during_the_work_is_reported(cloud, hub, olde
         hub.pulls = []
 
     cloud.turns["worker"] = [turn]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == "no pull request (done): The worker says why."
 
 
@@ -1261,7 +1261,7 @@ def test_the_agents_and_their_environment_follow_the_files(cloud, hub, agree):
             {"id": "other", "name": "someone else's"},
             {"id": "ours", "name": "software-factory", "system": "old", "config": "old"},
         ]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     saved = {item["name"]: item for item in cloud.saved["agents"]}
     assert len(saved) == 3 and saved["software-factory"]["id"] == "ours"
     for name, kind in (("", "worker"), ("-reviewer", "reviewer")):
@@ -1316,7 +1316,7 @@ def test_only_a_worker_whose_repository_wants_it_can_look_up_documentation(monke
 
 def test_a_misspelled_mcp_server_stops_the_task(cloud, hub, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["contxt7"])
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == "worker_mcps has contxt7, which no platform knows"
     assert cloud.sent("/v1/sessions") == []
 
@@ -1326,7 +1326,7 @@ def test_the_key_for_documentation_never_gets_near_the_worker(
 ):
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
     one_password.stdout = '{"CLERK_SECRET_KEY": "sk_test_1", "CONTEXT7_API_KEY": "ctx7sk-1"}'
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     ((command, _),) = one_password.started
     assert command[-2:] == ["CLERK_SECRET_KEY", "CONTEXT7_API_KEY"]
     auth = [entry["auth"] for entry in cloud.sent("/v1/vaults/vault_1/credentials")]
@@ -1342,18 +1342,16 @@ def test_the_key_for_documentation_never_gets_near_the_worker(
 
 
 def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch, hub, cloud):
-    for name in factory_agent.PLATFORMS["codex"].NEEDS:
+    for name in run_task.PLATFORMS["codex"].NEEDS:
         monkeypatch.setenv(name, "set")
-    monkeypatch.setattr(factory_agent.PLATFORMS["codex"], "MCPS", {})
+    monkeypatch.setattr(run_task.PLATFORMS["codex"], "MCPS", {})
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
     monkeypatch.setenv("MODEL", "codex/gpt-6-luna")
     asked = []
-    monkeypatch.setattr(
-        factory_agent, "worker_keys", lambda token, mcps: asked.append([*mcps]) or {}
-    )
-    assert factory_agent.platform("worker")[1] == "gpt-6-luna"
+    monkeypatch.setattr(run_task, "worker_keys", lambda token, mcps: asked.append([*mcps]) or {})
+    assert run_task.platform("worker")[1] == "gpt-6-luna"
     bot = SimpleNamespace(repo="owner/repo")
-    factory_agent.Task("title", "text", bot, bot)
+    run_task.Task("title", "text", bot, bot)
     assert asked == [[]]
     assert "Context7" not in common.instructions("worker", "owner/repo")
 
@@ -1403,7 +1401,7 @@ def one_password(monkeypatch):
 
 
 def test_only_the_worker_can_use_a_key_and_nobody_sees_it(cloud, hub, agree, one_password, capsys):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     first, second = (cloud.sent(f"/v1/vaults/vault_{n}/credentials") for n in (1, 2))
     assert [entry["auth"]["type"] for entry in second] == ["static_bearer"]
     assert first[1]["auth"] == {
@@ -1423,7 +1421,7 @@ def test_only_the_worker_can_use_a_key_and_nobody_sees_it(cloud, hub, agree, one
 
 
 def test_only_the_worker_reaches_the_host_of_a_key(cloud, hub, agree, one_password):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     saved = {item["name"]: item for item in cloud.saved["environments"]}
     hosts = {n: item["config"]["networking"]["allowed_hosts"] for n, item in saved.items()}
     assert hosts["software-factory-worker"] == [*hosts["software-factory"], "api.clerk.com"]
@@ -1436,7 +1434,7 @@ def test_only_the_worker_reaches_the_host_of_a_key(cloud, hub, agree, one_passwo
 
 
 def test_the_program_that_reads_1password_gets_nothing_else(cloud, hub, agree, one_password):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     ((command, env),) = one_password.started
     assert command[-2:] == [read_keys.__file__, *CLERK]
     assert "--locked" in command and "ops_token" not in command
@@ -1446,7 +1444,7 @@ def test_the_program_that_reads_1password_gets_nothing_else(cloud, hub, agree, o
 
 def test_without_keys_nothing_asks_1password(cloud, hub, agree, one_password, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "worker_keys", {})
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert one_password.started == []
     assert [item["name"] for item in cloud.saved["environments"]] == ["software-factory"]
     assert "stand-in" not in common.instructions("worker", "owner/repo")
@@ -1474,16 +1472,16 @@ def test_a_problem_with_the_keys_stops_the_task(
     monkeypatch.setenv("OP_SERVICE_ACCOUNT_TOKEN", change.pop("token", "ops_token"))
     monkeypatch.setattr(SETTINGS.agents, "worker_keys", change.pop("keys", CLERK))
     vars(one_password).update(change)
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed().startswith(says)
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 
 
 def test_a_platform_that_cannot_hide_the_keys_gets_no_worker(cloud, hub, one_password, monkeypatch):
     open_one = type("Agent", (claude.Agent,), {"HIDES_KEYS": False})
-    monkeypatch.setitem(factory_agent.PLATFORMS, "open", open_one)
+    monkeypatch.setitem(run_task.PLATFORMS, "open", open_one)
     monkeypatch.setattr(SETTINGS.agents, "worker", "open")
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == "'open' cannot hide worker_keys from the container"
     assert one_password.started == []
 
@@ -1493,7 +1491,7 @@ def test_a_worker_that_cannot_start_leaves_no_key_behind(cloud, hub, one_passwor
         raise RuntimeError("no session")
 
     monkeypatch.setattr(cloud, "session", fail.__get__(cloud))
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert ("DELETE", "/v1/vaults/vault_1", {}) in cloud.requests
 
 
@@ -1528,7 +1526,7 @@ def test_a_warning_names_a_key_without_hosts_and_nothing_else(
         f"{read_keys.UNUSED}{names}{read_keys.UNUSED_FIX}" for names in ("MORE, OTHER", "a value")
     ]
     one_password.stderr = "\n".join(["a value: v", *warnings])
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     log = capsys.readouterr().out
     assert f"::warning::{warnings[0]}\n" in log and "a value" not in log
 
@@ -1555,7 +1553,7 @@ def test_an_account_that_can_read_more_is_refused(given, says):
 def test_a_call_that_needs_a_person_is_refused_once(cloud, hub):
     asks = [{"type": "requires_action", "event_ids": ids} for ids in (["one", "two"], ["three"])]
     cloud.turns["worker"] = [lambda text: asks[0], lambda text: asks[1], lambda text: "refusal"]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     answers = [body["events"] for body in cloud.sent("/v1/sessions/session_1/events")]
     calls = [[event["tool_use_id"] for event in events] for events in answers]
     assert calls == [["one", "two"], ["three"]]
@@ -1564,7 +1562,7 @@ def test_a_call_that_needs_a_person_is_refused_once(cloud, hub):
 
 def test_an_agent_that_takes_too_long_is_stopped(cloud, hub, agree, monkeypatch):
     monkeypatch.setattr(claude, "MAX_MINUTES", 0)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     sent = cloud.sent("/v1/sessions/session_1/events")
     assert sent == [{"events": [{"type": "user.interrupt"}]}]
     assert "- the worker did not finish: time ran out\n" in asked_owner(hub)
@@ -1576,7 +1574,7 @@ def test_the_agents_are_told_what_the_program_expects():
     assert f"less than {lockfiles.MIN_AGE_DAYS} days old" in worker
     assert "binary file" in worker and "a new `link:`" in worker and "does not show" in worker
     assert f"`{FOLDER / 'settings.toml'}` puts on hold" in worker
-    assert f"`{factory_agent.NOTHING}`" in worker
+    assert f"`{run_task.NOTHING}`" in worker
     assert all(f"`{event}`" in reviewer for event in ("APPROVE", "REQUEST_CHANGES", "COMMENT"))
     assert "`create`" in reviewer and "`submit_pending`" in reviewer
 
@@ -1615,15 +1613,15 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
 
     closed = []
     cloud.turns["worker"] = [hub.works(UPGRADE)]
-    monkeypatch.setitem(factory_agent.PLATFORMS, "another", Another)
+    monkeypatch.setitem(run_task.PLATFORMS, "another", Another)
     monkeypatch.setattr(SETTINGS.agents, "reviewer", "another")
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert len(hub.merges) == len(closed) == len(cloud.sent("/v1/sessions")) == 1
 
 
 def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", "cloude")
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == (
         "the settings let 'cloude' run the reviewer, which is none of ['claude', 'claude-gha', 'codex']"
     )
@@ -1636,7 +1634,7 @@ def test_a_platform_that_does_not_exist_is_reported(cloud, hub, monkeypatch):
 )
 def test_each_agent_can_have_a_model_of_its_own(cloud, hub, agree, monkeypatch, setting, model):
     monkeypatch.setattr(SETTINGS.agents, "reviewer", setting)
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     models = {item["name"]: item["model"] for item in cloud.saved["agents"]}
     assert models == {
         "software-factory": {"id": "claude-opus-5-6", "effort": "medium"},
@@ -1647,7 +1645,7 @@ def test_each_agent_can_have_a_model_of_its_own(cloud, hub, agree, monkeypatch, 
 @pytest.mark.parametrize("model", ["claude-sonet-5-6", "gpt-6.2-sol", ""])
 def test_a_model_that_the_platform_lacks_is_reported(cloud, hub, monkeypatch, model):
     monkeypatch.setattr(SETTINGS.agents, "worker", f"claude/{model}")
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed() == (
         f"the settings let {model!r} run the worker, but 'claude' has "
         "['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']"
@@ -1668,7 +1666,7 @@ def test_a_person_can_pick_the_workers_model_for_one_run(
 ):
     monkeypatch.setenv("MODEL", picked)
     monkeypatch.setenv("FACTORY_AGENT_MERGES", "")
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     models = {item["name"]: item["model"]["id"] for item in cloud.saved["agents"]}
     # A small model's work gets the same review as any other.
     assert models == {"software-factory": model, "software-factory-reviewer": "claude-opus-5-6"}
@@ -1684,7 +1682,7 @@ def test_a_person_can_pick_the_workers_model_for_one_run(
 )
 def test_a_wrong_pick_is_reported(cloud, hub, monkeypatch, picked, why):
     monkeypatch.setenv("MODEL", picked)
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed().startswith(why)
     assert cloud.sent("/v1/sessions") == [], "before the worker costs anything"
 
@@ -1999,7 +1997,7 @@ def test_a_fix_can_be_taken_out_of_a_group(cloud, hub, errors):
 
     cloud.turns["worker"] = [hub.works({"app.py": "import webby  # a and b\n"}), again]
     cloud.turns["reviewer"] = [hub.submits("COMMENT")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert "a title that names what it fixes" in cloud.messages(1)[0]
     (record,) = records
     first, last = ([entry["verdict"] for entry in saved.values()] for saved in record.saved)
@@ -2015,7 +2013,7 @@ def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys, monkeypatch):
     listed = "\n\n".join(f"## {n}. `{name}`\n\n- fact {name}" for n, name in enumerate("abc", 1))
     monkeypatch.setenv("TASK", f"These errors happened.\n\n{listed}\n\n# 1. Decide\n\nLook.")
     cloud.turns["worker"], cloud.says = [lambda text: None], [decides("wait", "owner")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert (
         "\nNothing to do: no error needs a change now. https://issue/3\n" in capsys.readouterr().out
     )
@@ -2028,7 +2026,7 @@ def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys, monkeypatch):
 def test_a_session_that_stops_early_is_reported(cloud, hub, errors, stop):
     cloud.turns["worker"] = [lambda text: stop]
     cloud.says = ["I ran out."] if stop == "end_turn" else [decides("wait")]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed().startswith("no pull request (")
     # GitHub can show this to everybody.
     assert "I ran out" not in why_it_failed() and "platform.claude.com" in why_it_failed()
@@ -2041,7 +2039,7 @@ def test_a_session_that_never_worked_does_not_count(cloud, hub, errors, monkeypa
     """A spending limit can refuse many sessions in a row, and the errors still need a look."""
     monkeypatch.setattr(claude.Agent, "cents", lambda self: cents)
     cloud.turns["worker"], cloud.says = [lambda text: "retries_exhausted"], [""]
-    assert factory_agent.main() == 1
+    assert run_task.main() == 1
     assert why_it_failed().startswith("no pull request (retries_exhausted")
     assert {entry["given"] for entry in errors[0][0].entries.values()} == {given}
     assert len(errors[0][0].saved) == (cents == 0)
@@ -2053,7 +2051,7 @@ def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, error
     cloud.turns["worker"] = [hub.works({"app.py": "import webby  # more\n"}, branch=OLD_BRANCH)]
     cloud.turns["reviewer"] = [hub.submits("APPROVED")]
     cloud.says = [decides("fixed", "wait", "fixed")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     (pull,) = hub.pulls
     assert pull["title"] == "Fix `z`; Fix `a`; `c`"
     assert pull["body"] == "Old text.\n\n# Fix `a`; `c`\n\nI looked."
@@ -2061,7 +2059,7 @@ def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, error
 
 
 def test_only_the_worker_can_start_copies_of_itself(cloud, hub, agree):
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     copies = {agent["name"]: agent["multiagent"] for agent in cloud.saved["agents"]}
     assert copies["software-factory-reviewer"] is None
     given = copies["software-factory"]
@@ -2083,7 +2081,7 @@ def test_a_copy_that_reports_wakes_the_worker_again(cloud, hub, monkeypatch):
     events = SimpleNamespace(list=lambda *args, **options: [known.pop(0)])
     worker.client = SimpleNamespace(beta=SimpleNamespace(sessions=SimpleNamespace(events=events)))
     worker.id, worker.last_stop = "session_1", "0"
-    assert worker.wait() == factory_agent.DONE and known == []
+    assert worker.wait() == run_task.DONE and known == []
 
 
 def test_the_owner_can_send_an_error_back(cloud, hub, errors, monkeypatch):
@@ -2092,7 +2090,7 @@ def test_the_owner_can_send_an_error_back(cloud, hub, errors, monkeypatch):
     monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.append(names))
     monkeypatch.setenv("TITLE", f"{triage.AGAIN}`b`")
     cloud.turns["worker"], cloud.says = [lambda text: None], [decides("ignore")]
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     entries = records[0].entries
     assert entries["`b`"]["verdict"] == "ignore" and "verdict" not in entries["`a`"]
     assert (asked, settled) == ([], [("`b`",)])
@@ -2101,5 +2099,5 @@ def test_the_owner_can_send_an_error_back(cloud, hub, errors, monkeypatch):
 def test_a_task_that_works_closes_its_issue(cloud, hub, agree, monkeypatch):
     settled = []
     monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.append(names))
-    assert factory_agent.main() == 0
+    assert run_task.main() == 0
     assert settled == [(TITLE,)]

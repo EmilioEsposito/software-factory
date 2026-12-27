@@ -8,7 +8,7 @@ keys that the worker's tests may use, and the container has only a stand-in for 
 agents/worker/claude.py and agents/reviewer/claude.py have what differs between the two agents.
 
 Another platform needs a module like this one, with a class that fits `Platform` in common.py. It
-goes into PLATFORMS in factory_agent.py, and then a repository can choose it for each agent.
+goes into PLATFORMS in run_task.py, and then a repository can choose it for each agent.
 """
 
 from __future__ import annotations
