@@ -64,8 +64,6 @@ def instructions(kind: str, repo: str, published: str = "") -> str:
         text = text.replace(place, part)
     if kind == "worker" and (keys := SETTINGS.agents.worker_keys):
         text += KEYS.format(names=" and ".join(f"`{name}`" for name in keys))
-    if kind == "worker" and "context7" in SETTINGS.agents.worker_mcps:
-        text += DOCS
     return text
 
 

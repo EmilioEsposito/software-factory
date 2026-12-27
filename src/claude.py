@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 import github
-from agents import DONE, Bot, hosts_for, identity, instructions
+from agents import DOCS, DONE, Bot, hosts_for, identity, instructions
 from screenshots import File
 from settings import SETTINGS
 
@@ -79,7 +79,7 @@ def definition(kind: str, repo: str, model: str) -> dict:
     return {
         "name": name,
         "model": {"id": model, "effort": "medium"},
-        "system": instructions(kind, repo, OUTPUTS),
+        "system": instructions(kind, repo, OUTPUTS) + (DOCS if "context7" in servers else ""),
         "mcp_servers": [{"type": "url", "name": n, "url": url} for n, (url, *_) in servers.items()],
         "tools": [
             {

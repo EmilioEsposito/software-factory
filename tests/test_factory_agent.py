@@ -1313,17 +1313,20 @@ def test_only_a_worker_whose_repository_wants_it_can_look_up_documentation(monke
     assert "context7" not in str(claude.environment("worker"))
 
 
-@pytest.mark.parametrize(("platform", "mcp"), [("codex", "context7"), ("claude", "contxt7")])
-def test_a_worker_gets_no_mcp_server_that_its_platform_lacks(
-    cloud, hub, monkeypatch, platform, mcp
-):
-    for name in factory_agent.PLATFORMS[platform].NEEDS:
-        monkeypatch.setenv(name, "set")
-    monkeypatch.setattr(SETTINGS.agents, "worker", platform)
-    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", [mcp])
+def test_a_misspelled_mcp_server_stops_the_task(cloud, hub, monkeypatch):
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["contxt7"])
     assert factory_agent.main() == 1
-    assert why_it_failed() == f"{platform!r} has no {mcp} for worker_mcps"
+    assert why_it_failed() == "worker_mcps has contxt7, which no platform knows"
     assert cloud.sent("/v1/sessions") == []
+
+
+def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch):
+    for name in factory_agent.PLATFORMS["codex"].NEEDS:
+        monkeypatch.setenv(name, "set")
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    monkeypatch.setenv("MODEL", "codex/gpt-6-luna")
+    assert factory_agent.platform("worker")[1] == "gpt-6-luna"
+    assert "Context7" not in agents.instructions("worker", "owner/repo")
 
 
 def test_the_log_says_how_often_documentation_was_looked_up(monkeypatch):
@@ -1564,6 +1567,7 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
 
     class Another:
         ROLES, MODELS, NEEDS = ("reviewer",), ("its-model",), ()
+        MCPS = ()
 
         def __init__(self, kind, bot, commit, title, text, cents, model):
             assert (kind, bot.name, cents) == ("reviewer", REVIEWER, 400)
