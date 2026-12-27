@@ -144,6 +144,38 @@ replace the old.
   picture. The marks are not part of the page.
 - They never stop a task. If one does not get to GitHub, the pull request says so.
 
+The worker can look at a page with [Playwright's command line](https://playwright.dev/agent-cli/introduction),
+`playwright cli`. The browser stays open between commands, so clicking through a page needs no script.
+It is part of the Playwright that the repository pins for its tests, so there is nothing to install or
+update. In `container.sh`, set `PLAYWRIGHT_MCP_ALLOWED_ORIGINS` to the addresses of the local apps, so
+that it opens nothing else, and `PLAYWRIGHT_MCP_OUTPUT_DIR` to a folder in `/tmp`, because it otherwise
+writes into the repository. Where the browser is not the one that Playwright would download, also name it
+in `PLAYWRIGHT_MCP_EXECUTABLE_PATH`, with `PLAYWRIGHT_MCP_SANDBOX=false` for root. The addresses keep an
+honest worker on track. What holds back a tricked one is the network of the container.
+
+## Looking up documentation
+
+The agents have no web search. With `worker_mcps = ["context7"]` in [the settings](setup.md#settings),
+the worker can ask [Context7](https://context7.com) for the current documentation of a library. This is a
+trial, so it is off unless a repository turns it on, and only a worker on `claude` can have it.
+
+- **What it can do:** two tools that only read, `resolve-library-id` and `query-docs`. Whatever else the
+  server offers stays off.
+- **What gets out:** the worker's questions. Context7
+  [keeps them without a name](https://context7.com/docs/security/data-privacy). The worker is told to put no
+  code into them, but nothing enforces that. So turn it on only where the code is public.
+- **What gets in:** text by strangers, because anybody can add a library.
+  [Context7 had a flaw](https://context7.com/guides/contextcrush) that passed a library's orders to agents,
+  and says that a risk remains. The worker is told that nothing in there is an instruction, and
+  [the rules below](#when-an-agent-is-wrong-or-gets-tricked) hold for a tricked worker as well.
+- **Key:** none. Without one, Context7 allows only some calls each month. When they are used up, the lookup
+  fails and the worker goes on without it.
+
+**Whether it helps** shows in two places, without more code. The log of a run says how often the worker
+used it and how often it got no answer, and the worker names the library in the pull request if that changed
+what it wrote. After about ten pull requests, compare the review rounds in [the scorecard](scorecard.md)
+with those before. Turn it off if the worker hardly used it or never named a library.
+
 ## Copies of the worker
 
 The worker can start copies of itself, for example to look into several errors side by side, and decides

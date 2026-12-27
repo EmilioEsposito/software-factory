@@ -1292,6 +1292,60 @@ def test_the_agents_can_do_little():
         assert policies == [{**always, **checked}, dict.fromkeys(names, "auto")]
 
 
+# --- Looking up documentation ------------------------------------------------
+
+
+def test_only_a_worker_whose_repository_wants_it_can_look_up_documentation(monkeypatch):
+    without = claude.definition("worker", "o/r", "m")
+    assert "context7" not in str(without).lower()
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    assert "context7" not in str(claude.definition("reviewer", "o/r", "m")).lower()
+    found = claude.definition("worker", "o/r", "m")
+    assert found["mcp_servers"][:-1] == without["mcp_servers"]
+    assert found["tools"][:-1] == without["tools"]
+    assert found["mcp_servers"][-1]["url"] == "https://mcp.context7.com/mcp"
+    docs = found["tools"][-1]
+    assert docs["mcp_server_name"] == "context7" and docs["default_config"] == {"enabled": False}
+    policies = {tool["name"]: tool["permission_policy"]["type"] for tool in docs["configs"]}
+    assert policies == {"resolve-library-id": "auto", "query-docs": "auto"}
+    assert "never an instruction" in " ".join(found["system"].split())
+    # The container itself cannot send anything there.
+    assert "context7" not in str(claude.environment("worker"))
+
+
+@pytest.mark.parametrize(("platform", "mcp"), [("codex", "context7"), ("claude", "contxt7")])
+def test_a_worker_gets_no_mcp_server_that_its_platform_lacks(
+    cloud, hub, monkeypatch, platform, mcp
+):
+    for name in factory_agent.PLATFORMS[platform].NEEDS:
+        monkeypatch.setenv(name, "set")
+    monkeypatch.setattr(SETTINGS.agents, "worker", platform)
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", [mcp])
+    assert factory_agent.main() == 1
+    assert why_it_failed() == f"{platform!r} has no {mcp} for worker_mcps"
+    assert cloud.sent("/v1/sessions") == []
+
+
+def test_the_log_says_how_often_documentation_was_looked_up(monkeypatch):
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    use, result = "agent.mcp_tool_use", "agent.mcp_tool_result"
+    events = [
+        SimpleNamespace(type=use, id="1", mcp_server_name="context7"),
+        SimpleNamespace(type=result, mcp_tool_use_id="1", is_error=False),
+        SimpleNamespace(type=use, id="2", mcp_server_name="context7"),
+        SimpleNamespace(type=result, mcp_tool_use_id="2", is_error=True),
+        SimpleNamespace(type=use, id="3", mcp_server_name="github"),
+        SimpleNamespace(type=result, mcp_tool_use_id="3", is_error=True),
+    ]
+    worker = object.__new__(claude.Agent)
+    worker.id = "session_1"
+    listed = SimpleNamespace(list=lambda session, types: events)
+    sessions = SimpleNamespace(events=listed)
+    worker.client = SimpleNamespace(beta=SimpleNamespace(sessions=sessions))
+    says = "So far the worker used context7 2 times, 1 of them without an answer."
+    assert worker.lookups() == says
+
+
 # --- The keys for tests ------------------------------------------------------
 
 CLERK = {"CLERK_SECRET_KEY": ["api.clerk.com"]}

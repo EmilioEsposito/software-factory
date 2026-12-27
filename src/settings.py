@@ -6,7 +6,7 @@ other, because a typing error could otherwise switch off a rule without a word.
 
 import re
 import tomllib
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from datetime import date
 from pathlib import Path
 from typing import get_args, get_origin
@@ -37,6 +37,9 @@ class Agents:
     allowed_hosts: list[str]  # what both can reach besides npm, PyPI and the repository
     owner_packages: list[str]  # patterns for the packages that only the owner may change
     worker_keys: dict[str, list[str]]  # each key for tests, and the hosts that may get it
+    # The MCP servers that the worker may ask besides GitHub's. It has a default only until each
+    # repository has the line.
+    worker_mcps: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -59,10 +62,11 @@ class Settings:
 def read(kind, value, where: str):
     """Check a value from the file against the type that it needs to have."""
     if is_dataclass(kind) and isinstance(value, dict):
-        types = {field.name: field.type for field in fields(kind)}
-        if types.keys() != value.keys():
+        types = {f.name: f.type for f in fields(kind)}
+        needed = {f.name for f in fields(kind) if f.default_factory is MISSING}
+        if not needed <= value.keys() <= types.keys():
             raise FactoryError(f"{where} needs exactly these names: {', '.join(types)}")
-        return kind(**{name: read(types[name], value[name], f"{where}, {name}") for name in types})
+        return kind(**{name: read(types[name], value[name], f"{where}, {name}") for name in value})
     if get_origin(kind) is dict and isinstance(value, dict):
         _, inner = get_args(kind)
         return {name: read(inner, item, f"{where}, {name}") for name, item in value.items()}
