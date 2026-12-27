@@ -155,7 +155,7 @@ def outcome(pull: dict, commit: str) -> str | None:
         return "repaired later"
     if pull["failed_on_main"]:
         return "something failed on main"
-    # A 👍 says that looking added nothing. It does not show that the change is right.
+    # A 👍 says that the change looked good. It does not show that it holds up.
     return "fine" if pull["watched"] else None
 
 

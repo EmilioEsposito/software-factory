@@ -61,8 +61,8 @@ every change, so nothing is lost when a round is late.
 - **Not how it ended.** Otherwise it repeats the end instead of guessing it. So the files have no
   number, no reviews and no later commits, and two versions of one change go into different folders.
   The session that ran the round knows the ends, so it must not rate.
-- **Not the owner either, before answering.** The report hides a rating while "Could this have merged
-  without you?" has no answer and the end is not known, because the rating could steer the answer.
+- **Not the owner either, before answering.** The report hides a rating while the owner has not
+  reacted and the end is not known, because the rating could steer the answer.
 
 One leak remains: an author can edit the text of a pull request after the review.
 
@@ -73,7 +73,7 @@ One leak remains: an author can edit the text of a pull request after the review
 | The reviewer found a fault | A version that the reviewer sent back. It is the best source at first, because it needs no waiting |
 | The owner's 👎 | The question under the change |
 | Repaired later, or something failed on main | The scorecard. Both are hints, so read them before you learn from them |
-| Fine | 14 days without any of these. The owner's 👍 alone is not enough: it says that looking added nothing, not that the change is right |
+| Fine | 14 days without any of these. The owner's 👍 alone is not enough: it says that the change looked good, not that it holds up |
 
 "Trouble ranked above fine" takes each pair of a change with trouble and one without, and counts how
 often the first got the higher chance. All of them would be perfect, and half is what guessing gets.

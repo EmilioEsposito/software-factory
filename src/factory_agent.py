@@ -531,9 +531,10 @@ class Task:
         docs/scorecard.md says what it is for.
         """
         return (
-            f"{scorecard.QUESTION} After you merge it, react to this comment: 👍 for yes, "
-            "👎 if looking was worth it or if it causes trouble later. Not sure? Then leave it "
-            "out. To say what should be better next time, write a comment."
+            f"{scorecard.QUESTION} React to this comment: 👍 if it was good, 👎 if it was not or "
+            "causes trouble later. Not sure, or did not look? Then leave it out. What you write "
+            "here or on a line, praise too, [becomes a test or a rule]"
+            "(https://github.com/EmilioEsposito/software-factory/blob/main/docs/lessons.md)."
         )
 
     def session(self, link: str) -> str:

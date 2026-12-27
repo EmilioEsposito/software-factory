@@ -66,6 +66,7 @@ in its workflows.
 | [packages.py](src/packages.py) | Unpacks packages for a reviewer that has no commands |
 | [screenshots.py](src/screenshots.py) | Puts [what the worker saw before and after](docs/factory_agent.md#screenshots) into the pull request |
 | [scorecard.py](src/scorecard.py) | Shows [how well the factory does](docs/scorecard.md), from what GitHub already has |
+| [lessons.py](src/lessons.py) | Lists what the owner said that is [not a lesson yet](docs/lessons.md) |
 | [risk.py](src/risk.py) | Compares an AI's [risk ratings](docs/risk.md) with what happened, to learn which changes could merge alone |
 | [read_keys.py](src/read_keys.py) | Reads the keys for the worker's tests from 1Password |
 | [github.py](src/github.py), [settings.py](src/settings.py) | What all of them do with GitHub, and with the settings |
