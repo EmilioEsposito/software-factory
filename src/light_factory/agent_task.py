@@ -526,7 +526,7 @@ class Task:
     def ask_owner(self, pull: dict, reasons: list[str]) -> str:
         """Tell the owner on the pull request how far it is, why it waits, and what they can do."""
         link, number = pull["html_url"], pull["number"]
-        start = f"{os.environ['GITHUB_SERVER_URL']}/{self.repo}/actions/workflows/{github.AGENT}"
+        start = github.link_to(self.repo, github.AGENT)
         why = "\n".join(f"- {reason}" for reason in reasons)
         changes = "What changes in the lockfiles was not checked."
         if self.moves is not None:

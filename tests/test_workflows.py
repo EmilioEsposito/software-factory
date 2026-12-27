@@ -19,11 +19,20 @@ from triggers import issues
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(github.__file__).parents[1]
 LANES = (
-    "dependency_factory",
-    "factory_agent",
-    "issue_task",
-    "logfire_investigate",
+    "factory-dependencies",
+    "factory-agent-task",
+    "factory-issues",
+    "factory-errors",
 )
+
+
+# Until every repository calls the new names. Then these files can go.
+OLD_NAMES = {
+    "dependency_factory": "factory-dependencies",
+    "factory_agent": "factory-agent-task",
+    "issue_task": "factory-issues",
+    "logfire_investigate": "factory-errors",
+}
 
 
 def read(path: Path) -> dict:
@@ -45,6 +54,12 @@ def writes(job: dict) -> set[str]:
 
 def steps_with(job: dict, action: str) -> list[dict]:
     return [step for step in job["steps"] if step.get("uses", "").startswith(f"{action}@")]
+
+
+@pytest.mark.parametrize("old", OLD_NAMES)
+def test_an_old_name_does_the_same(old):
+    new = WORKFLOWS / f"{OLD_NAMES[old]}.yml"
+    assert (WORKFLOWS / f"{old}.yml").read_text() == new.read_text()
 
 
 # --- What all jobs have in common --------------------------------------------
@@ -136,7 +151,7 @@ def test_every_action_is_one_exact_commit():
 
 
 def test_updates_keep_write_access_away_from_package_managers():
-    jobs = SHARED["dependency_factory"]["jobs"]
+    jobs = SHARED["factory-dependencies"]["jobs"]
     # `actions` starts another run, or the agent. Nothing may push with the workflow's token.
     access = {name: writes(job) for name, job in jobs.items()}
     land = {"actions", "id-token", "issues"}
@@ -169,7 +184,7 @@ def test_updates_keep_write_access_away_from_package_managers():
 
 
 def test_the_job_that_holds_the_keys():
-    job = SHARED["factory_agent"]["jobs"]["task"]
+    job = SHARED["factory-agent-task"]["jobs"]["task"]
     assert job["if"].startswith("github.ref == 'refs/heads/main' && ")
     apps = {"FACTORY_APP_CLIENT_ID", "REVIEWER_APP_CLIENT_ID"}
     assert all(f"vars.{name} != ''" in job["if"] for name in apps)
@@ -217,7 +232,7 @@ def test_the_job_that_holds_the_keys():
 
 
 def test_the_errors_have_a_key_of_their_own():
-    (job,) = SHARED["logfire_investigate"]["jobs"].values()
+    (job,) = SHARED["factory-errors"]["jobs"].values()
     assert job["environment"] == "factory-logfire", "not the one with the keys of the bots"
     # It starts the agents, and it lists the errors that have to wait for the owner.
     needs = {"actions": "write", "contents": "read", "issues": "write", "pull-requests": "read"}
@@ -225,7 +240,7 @@ def test_the_errors_have_a_key_of_their_own():
 
 
 def test_the_job_that_attaches_screenshots_runs_nothing_else():
-    job = SHARED["factory_agent"]["jobs"]["screenshots"]
+    job = SHARED["factory-agent-task"]["jobs"]["screenshots"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
     runs = [step["run"] for step in job["steps"] if "run" in step]
@@ -236,13 +251,13 @@ def test_the_job_that_attaches_screenshots_runs_nothing_else():
 
 
 def test_only_the_label_or_a_retry_starts_the_agents():
-    (job,) = SHARED["issue_task"]["jobs"].values()
+    (job,) = SHARED["factory-issues"]["jobs"].values()
     assert f"github.event.label.name == '{issues.LABEL}'" in job["if"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"actions": "write", "contents": "read", "issues": "write"}
     # What GitHub allows for a pull request from a fork must never start it.
     events = {"issues": {"types": ["labeled"]}, "issue_comment": {"types": ["created"]}}
-    assert caller("issue_task")["on"] == events
+    assert caller("factory-issues")["on"] == events
     # Other comments must not start a machine. The program checks who wrote this one.
     assert "startsWith(github.event.comment.body, 'retry')" in job["if"]
     assert f"github.event.issue.user.login == '{needs_help.BOT}'" in job["if"]
@@ -312,16 +327,16 @@ def test_the_example_leaves_only_version_files_to_the_bots():
 
 
 def test_what_a_person_can_type_is_the_same_in_both_files():
-    for lane in set(LANES) - {"issue_task"}:  # an event starts it
+    for lane in set(LANES) - {"factory-issues"}:  # an event starts it
         typed = caller(lane)["on"]["workflow_dispatch"]["inputs"]
         needs = SHARED[lane]["on"]["workflow_call"]["inputs"]
-        if lane == "factory_agent":  # GitHub has no list to pick from between two workflows.
+        if lane == "factory-agent-task":  # GitHub has no list to pick from between two workflows.
             assert typed.pop("model")["description"] == needs["model"]["description"]
         assert typed == {name: needs[name] for name in typed}
 
 
 def test_a_person_can_pick_every_model_that_can_be_a_worker():
-    model = caller("factory_agent")["on"]["workflow_dispatch"]["inputs"]["model"]
+    model = caller("factory-agent-task")["on"]["workflow_dispatch"]["inputs"]["model"]
     first, *others = model["options"]
     assert first == model["default"] == agent_task.USUAL
     assert sorted(others) == sorted(
@@ -339,7 +354,7 @@ def test_the_programs_start_the_files_of_the_caller(monkeypatch):
     update_dependencies.start_run("owner/repo", ["npm:webby"], 3)
     github.ask_agent("owner/repo", [("Upgrade `a` to 2", "Task a")])
     started = [command[3:] for command in commands if command[1:3] == ("workflow", "run")]
-    assert [file for file, *_ in started] == ["dependency_factory.yml", "factory_agent.yml"]
+    assert [file for file, *_ in started] == ["factory-dependencies.yml", "factory-agent-task.yml"]
     for file, *words in started:
         given = {word.split("=")[0] for word in words[words.index("-f") + 1 :: 2]}
         assert (
@@ -349,7 +364,7 @@ def test_the_programs_start_the_files_of_the_caller(monkeypatch):
 
 
 def test_the_agents_get_one_task_after_the_other():
-    config = caller("factory_agent")
+    config = caller("factory-agent-task")
     assert set(config["on"]) == {"workflow_dispatch"}
     assert config["run-name"] == "${{ inputs.title }}", "the factory looks for a task by this name"
     # Without `max`, GitHub drops all waiting tasks but the newest one.
@@ -358,6 +373,6 @@ def test_the_agents_get_one_task_after_the_other():
 
 
 def test_updates_run_every_day_and_one_at_a_time():
-    config = caller("dependency_factory")
+    config = caller("factory-dependencies")
     assert set(config["on"]) == {"schedule", "workflow_dispatch"}
     assert config["concurrency"]["cancel-in-progress"] == "false"

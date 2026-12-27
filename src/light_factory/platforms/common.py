@@ -84,7 +84,7 @@ def worker_keys(token: str, for_mcps: Iterable[str] = ()) -> dict[str, str]:
     if not token:
         raise FactoryError(
             f"{', '.join(wanted)} needs the secret OP_SERVICE_ACCOUNT_TOKEN. Save it in the GitHub environment "
-            "`factory`, and pass it on in factory_agent.yml"
+            "`factory`, and pass it on in factory-agent-task.yml"
         )
     script = read_keys.__file__
     # Nothing but what uv needs, so it cannot act as this workflow.

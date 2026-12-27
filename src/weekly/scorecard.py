@@ -142,9 +142,12 @@ def read_runs(repo: str) -> list[dict]:
             )
         return tries
 
+    def listing(name: str) -> list[dict]:
+        return pages(f"repos/{repo}/actions/workflows/{name}/runs", "workflow_runs")
+
     runs = [
         run
-        for run in pages(f"repos/{repo}/actions/workflows/{github.AGENT}/runs", "workflow_runs")
+        for run in github.under_both_names(github.AGENT, listing)
         if run["status"] == "completed" and run["conclusion"] not in github.NEVER_RAN
     ]
     return [one for tries in at_once(read_run, runs) for one in tries]

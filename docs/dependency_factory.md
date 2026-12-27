@@ -1,6 +1,6 @@
 # Dependency factory
 
-[This workflow](../.github/workflows/dependency_factory.yml) fixes the routine Dependabot alerts of
+[This workflow](../.github/workflows/factory-dependencies.yml) fixes the routine Dependabot alerts of
 a repository every day: it opens a pull request as a bot, merges it when the tests pass, and that
 deploys it. Nobody reviews the change. That is safe only for updates that the tests can judge, so
 everything else is left alone and listed in the run's summary.
@@ -70,13 +70,13 @@ they may do.
 
 ## Operating it
 
-- **Stop it:** `gh workflow disable dependency_factory.yml`. To stop an update that is already
+- **Stop it:** `gh workflow disable factory-dependencies.yml`. To stop an update that is already
   running, cancel the run before its pull request merges.
 - **Undo an update:** revert the commit, then add a hold so it does not return.
 - **Hold a package:** add it to `holds` in [the settings](setup.md#settings) with a date, after
   which it is tried again. Until then, no update may change its version, including the update of
   another package.
-- **Run it now:** `gh workflow run dependency_factory.yml`. Add `-f packages="npm:vite"` for one
+- **Run it now:** `gh workflow run factory-dependencies.yml`. Add `-f packages="npm:vite"` for one
   package, or `-f min_age_days=0` for a fix that cannot wait 3 days.
 - **When an update cannot land**, or a bot cannot sign in, it opens the issue "Factory needs help: Update
   dependencies", assigned to the owner. [It says what to do](needs_help.md), and closes itself after the

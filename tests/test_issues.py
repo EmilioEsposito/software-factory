@@ -31,12 +31,13 @@ def label(tmp_path, monkeypatch):
 
 def test_the_owners_issue_becomes_a_task(label):
     start, comment, removal = label()
-    assert start[:4] == ("gh", "workflow", "run", "factory_agent.yml")
+    assert start[:4] == ("gh", "workflow", "run", "factory-agent-task.yml")
     assert "title=A blue door" in start
     task = next(word for word in start if word.startswith("task="))
     assert task.startswith("task=Make it blue.\n") and "`Closes #7`" in task
     assert comment[2] == "repos/octocat/example/issues/7/comments"
     assert comment[-1].startswith("body=The agents have this now.")
+    assert "“Factory needs help: …”" in comment[-1]
     # Otherwise the owner could not start it again.
     assert removal[2:] == ("-X", "DELETE", "repos/octocat/example/issues/7/labels/factory")
 

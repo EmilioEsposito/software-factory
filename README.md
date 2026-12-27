@@ -58,10 +58,10 @@ your repository
     │   ├── reviewer.md               what those tests cover
     │   └── prepare.sh                what a job needs before it installs packages
     └── workflows
-        ├── dependency_factory.yml    "factory-dependencies"
-        ├── factory_agent.yml         "factory-agent"
-        ├── issue_task.yml            "factory-issues"
-        └── logfire_investigate.yml   "factory-errors"
+        ├── factory-dependencies.yml   "factory-dependencies"
+        ├── factory-agent-task.yml     "factory-agent"
+        ├── factory-issues.yml         "factory-issues"
+        └── factory-errors.yml         "factory-errors"
 ```
 
 The names in quotes are the ones in GitHub's list of workflows, where the prefix keeps them together.

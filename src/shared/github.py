@@ -13,7 +13,10 @@ from pathlib import Path
 from shared import settings
 from shared.settings import FactoryError
 
-AGENT = "factory_agent.yml"  # the workflow that gives a task to the agent
+# The workflows that a program starts or looks up, each with the name that its file had before. A
+# repository can still have the old one, and GitHub keeps the old runs under the old name.
+AGENT, UPDATES = "factory-agent-task.yml", "factory-dependencies.yml"
+BEFORE = {AGENT: "factory_agent.yml", UPDATES: "dependency_factory.yml"}
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
 FULL = f"{MAX_PULLS} pull requests of the agents are open, which is the limit"
 # GitHub ended these runs before their first job, for example because the agents were switched off.
@@ -170,6 +173,34 @@ def watch_main(repo: str, pull: str, sha: str) -> None:
         raise FactoryError(f"merged {pull}, but {' and '.join(wrong)}")
 
 
+# --- The factory's workflows ------------------------------------------------
+
+
+def file_of(workflow: str) -> str:
+    """The name of its file in this repository."""
+    return workflow if Path(".github/workflows", workflow).exists() else BEFORE[workflow]
+
+
+def link_to(repo: str, workflow: str) -> str:
+    """The page with its runs."""
+    return f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{file_of(workflow)}"
+
+
+def under_both_names(workflow: str, ask) -> list[dict]:
+    """What `ask` finds for each name that GitHub knows. One of them has to exist."""
+    found, unknown = [], []
+    for name in (workflow, BEFORE[workflow]):
+        try:
+            found += ask(name)
+        except FactoryError as error:
+            if "HTTP 404" not in str(error):
+                raise
+            unknown.append(error)
+    if len(unknown) == 2:
+        raise unknown[0]
+    return found
+
+
 # --- The agents and the owner ------------------------------------------------
 
 
@@ -183,9 +214,10 @@ def agents_now(repo: str) -> tuple[set[str], bool, list[str]]:
     # A stranger can give a branch in a fork any name, and a run that a pull request starts any
     # title. So only our own branches count, and only runs that somebody started on purpose.
     since = (datetime.now(UTC) - timedelta(days=30)).date()
-    recent = ("--workflow", AGENT, "--event", "workflow_dispatch", "--created", f">={since}")
+    recent = ("--event", "workflow_dispatch", "--created", f">={since}")
     fields = ("--json", "displayTitle,status,conclusion", "--limit", "100")
-    runs = json.loads(run("gh", "run", "list", "--repo", repo, *recent, *fields))
+    listing = ("gh", "run", "list", "--repo", repo, *recent, *fields, "--workflow")
+    runs = under_both_names(AGENT, lambda name: json.loads(run(*listing, name)))
     fields = ("--json", "title,headRefName,isCrossRepository", "--limit", "100")
     pulls = [
         pull["title"]
@@ -225,4 +257,4 @@ def start_agent(repo: str, title: str, task: str, model: str = "") -> None:
     texts = ("-f", f"title={title}", "-f", f"task={task}")
     if model:  # Only then, because an older copy of the workflow does not know it.
         texts += ("-f", f"model={model}")
-    run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
+    run("gh", "workflow", "run", file_of(AGENT), "--repo", repo, "--ref", "main", *texts)

@@ -1,0 +1,152 @@
+name: factory-agent
+
+# Takes one task to a merged pull request in the repository that calls this. One AI agent does the
+# work and another one reviews it. It stays off until the variable FACTORY_AGENTS is `true` there.
+# How it works, what it costs and how to stop it: docs/factory_agent.md
+on:
+  workflow_call:
+    inputs:
+      title:
+        description: Title of the task and of its pull request
+        type: string
+        required: true
+      task:
+        description: What to do, and how to know that it is done
+        type: string
+        required: true
+      model:
+        description: What the worker runs on, only in this run
+        type: string
+        default: ""
+    # They come from the caller's environment `factory`, but only if the caller also names them. The
+    # first two are for Apps that sign in with a key.
+    secrets:
+      FACTORY_APP_PRIVATE_KEY:
+        required: false
+      REVIEWER_APP_PRIVATE_KEY:
+        required: false
+      # Only for `worker_keys`. It reads them from 1Password.
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
+      # Only for a reviewer on `claude-gha`. It is paid with somebody's Claude plan.
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+permissions: {}
+
+# A run on main could otherwise write the cache that Tests reads. `permissions` does not cover it.
+cache-mode: none
+
+defaults:
+  run:
+    working-directory: repo # the caller's repository, with this one beside it in `factory`
+
+jobs:
+  # Can act as both bots, so it never runs what an agent wrote. The agents work in the cloud of
+  # their platform, and this job tells them what to do and waits.
+  task:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+      && vars.FACTORY_AGENTS == 'true' && vars.FACTORY_APP_CLIENT_ID != ''
+      && vars.REVIEWER_APP_CLIENT_ID != ''
+    environment: factory # the bots sign in only from here, and only main can use it
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: read # read the Tests run and its log
+      contents: read
+      id-token: write # prove which workflow this is, instead of an API key
+      issues: write # ask for help when something breaks
+      pull-requests: read
+      statuses: read # read the result of the deploy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        id: python
+        with:
+          python-version-file: repo/.python-version
+      - run: sh .github/software-factory/prepare.sh task
+      - run: gh auth setup-git # Git has to sign in to read a private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # What this program needs is in place before it signs in anywhere.
+      - run: uv sync --locked --no-dev --project ../factory
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+      # A deploy can wait for every run on its commit of main, and a failed one stops it. So a task that
+      # stopped does not fail the run. The last step tells the owner, and it fails if it cannot.
+      - id: task
+        continue-on-error: true
+        timeout-minutes: 330 # below the job's limit, so that the last step can still run
+        env:
+          TITLE: ${{ inputs.title }}
+          TASK: ${{ inputs.task }}
+          MODEL: ${{ inputs.model }}
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          REVIEWER_APP_CLIENT_ID: ${{ vars.REVIEWER_APP_CLIENT_ID }}
+          REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          FACTORY_AGENT_MERGES: ${{ vars.FACTORY_AGENT_MERGES }}
+        run: '"$GITHUB_WORKSPACE/factory/.venv/bin/python" ../factory/src/light_factory/agent_task.py'
+      # Nobody watches these runs, so a failure opens an issue, also one of an earlier step.
+      - if: ${{ failure() || steps.task.outcome == 'failure' }}
+        env:
+          TITLE: ${{ inputs.title }}
+          TASK: ${{ inputs.task }}
+          MODEL: ${{ inputs.model }}
+          REASON: ${{ steps.task.outputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: python ../factory/src/light_factory/report_failure.py
+
+  # Shows the screenshots as attachments of GitHub: docs/factory_agent.md#screenshots
+  # Its token can write code, so it is not the one of the job above, where a reviewer can run. This job
+  # starts on a machine of its own, and runs only this program and nothing that an agent wrote.
+  screenshots:
+    needs: task
+    # Also after a task that failed, because its pull request can have screenshots, too.
+    if: ${{ always() && needs.task.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # GitHub gives no permit for an attachment without it
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: repo/.python-version
+      - run: python ../factory/src/light_factory/attach_screenshots.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}

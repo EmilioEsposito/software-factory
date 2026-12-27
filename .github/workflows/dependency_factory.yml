@@ -39,7 +39,7 @@ env:
   PACKAGES: ${{ inputs.packages }}
   ONE_AT_A_TIME: ${{ inputs.one_at_a_time && '--one-at-a-time' || '' }}
   MIN_AGE_DAYS: ${{ inputs.min_age_days }}
-  # With the agents on, an update that needs a code change goes to them: factory_agent.yml
+  # With the agents on, an update that needs a code change goes to them: factory-agent-task.yml
   AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' }}
 
 defaults:

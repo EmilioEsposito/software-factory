@@ -1,6 +1,6 @@
 # A task from an issue
 
-Put the label `factory` on one of your issues, and [this workflow](../.github/workflows/issue_task.yml)
+Put the label `factory` on one of your issues, and [this workflow](../.github/workflows/factory-issues.yml)
 gives it to the [factory agent](factory_agent.md). It works from a phone too. The workflow answers on
 the issue and takes the label off, so adding it again is a new try. It costs what any task costs.
 
@@ -22,10 +22,10 @@ many pull requests are open.
 
 ## Setting it up
 
-Copy [issue_task.yml](../example/.github/workflows/issue_task.yml), and create the label:
+Copy [factory-issues.yml](../example/.github/workflows/factory-issues.yml), and create the label:
 
 ```bash
 gh label create factory --description "Give this issue to the software factory"
 ```
 
-To turn it off: `gh workflow disable issue_task.yml`.
+To turn it off: `gh workflow disable factory-issues.yml`.
