@@ -53,7 +53,7 @@ When that stops an agent, [an issue "Factory needs help: …"](needs_help.md) na
 | `agents.allowed_hosts` | What the agents can reach besides npm, PyPI and the repository itself. Leave out any site that takes uploads, because a tricked agent could send something there |
 | `agents.owner_packages` | Patterns for the packages that wait for you, such as those for sign-in, payments or messages |
 | `agents.worker_keys` | The keys that the worker's tests may use, each with the hosts that may get it: `{ CLERK_SECRET_KEY = ["api.clerk.com"] }`. With `{}` it has none. See [below](#keys-for-the-workers-tests) |
-| `agents.worker_mcps` | The MCP servers that the worker may ask, besides GitHub's. With `[]` it has none. The only choice is `context7`, on `claude`: [what that means](factory_agent.md#looking-up-documentation) |
+| `agents.worker_mcps` | The MCP servers that the worker may ask, besides GitHub's. With `[]` it has none. The only choice is `context7`, on `claude`, which needs `CONTEXT7_API_KEY` in 1Password first: [what that means](factory_agent.md#looking-up-documentation) |
 | `errors.project` | The project in Logfire, with its organization |
 | `errors.services` | The services whose errors count |
 | `errors.folders` | The folders with your own code |
@@ -211,7 +211,7 @@ and it sees the answers. So give it a key that opens nothing of value:
 
 1. Create a separate account or test instance at the service, only for the factory. Nothing that
    people use may trust it, not even your development site.
-2. In 1Password, create an Environment with the names in `worker_keys`, and a service account that can
+2. In 1Password, create an Environment with the names in `worker_keys`, with `CONTEXT7_API_KEY` if `worker_mcps` has `context7`, and a service account that can
    read this one Environment and no vault. The program refuses an account that can read more. You can
    add a key there before `worker_keys` names it. Until then the worker does not get it, and a
    warning on the run says so.

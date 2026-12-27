@@ -36,7 +36,7 @@ async def read(client, names: set[str]) -> dict[str, str]:
     if missing := sorted(names - set(there)):
         sys.exit(
             f"the factory's 1Password Environment lacks {', '.join(missing)}. Add what is missing there, "
-            f"or remove it from {SETTING}. The Environment has {', '.join(there) or 'nothing'}"
+            f"or remove it from worker_keys or worker_mcps in the settings. The Environment has {', '.join(there) or 'nothing'}"
         )
     if twice := sorted({name for name in there if there.count(name) > 1}):
         sys.exit(

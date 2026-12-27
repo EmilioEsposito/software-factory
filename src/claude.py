@@ -27,10 +27,13 @@ GITHUB_TOOLS = {"type": "url", "name": "github", "url": "https://api.githubcopil
 
 
 # What `worker_mcps` in the settings can add for the worker: each server, and the tools that it may use.
-# They only read, and need no key. Anthropic calls them, so the container cannot reach their hosts.
+# They only read. Anthropic calls them, so the container cannot reach their hosts.
 MCPS = {
     "context7": ("https://mcp.context7.com/mcp", "resolve-library-id", "query-docs"),
 }
+MCP_KEYS = {
+    "context7": "CONTEXT7_API_KEY"
+}  # Anthropic adds these, and the container has no stand-in
 
 
 def allow(policy: str, *names: str) -> list[dict]:
@@ -183,7 +186,7 @@ class Agent:
         "ANTHROPIC_WORKSPACE_ID",
     )
     HIDES_KEYS = True  # from the container, which gets a stand-in for each
-    MCPS = tuple(MCPS)
+    MCPS = MCP_KEYS
 
     def __init__(
         self,
@@ -214,7 +217,12 @@ class Agent:
         self.credential = client.beta.vaults.credentials.create(
             vault_id=self.vault, auth={**access, "token": for_tools}
         ).id
+        urls = {MCP_KEYS[mcp]: MCPS[mcp][0] for mcp in SETTINGS.agents.worker_mcps}
         for name, key in keys.items():
+            if name in urls:
+                auth = {"type": "static_bearer", "mcp_server_url": urls[name], "token": key}
+                client.beta.vaults.credentials.create(vault_id=self.vault, auth=auth)
+                continue
             client.beta.vaults.credentials.create(vault_id=self.vault, auth=hidden(name, key))
         repository = {
             "type": "github_repository",

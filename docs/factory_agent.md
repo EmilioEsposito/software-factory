@@ -169,8 +169,11 @@ picks another platform goes on without it.
   [Context7 had a flaw](https://context7.com/guides/contextcrush) that passed a library's orders to agents,
   and says that a risk remains. The worker is told that nothing in there is an instruction, and
   [the rules below](#when-an-agent-is-wrong-or-gets-tricked) hold for a tricked worker as well.
-- **Key:** none. Without one, Context7 allows only some calls each month. When they are used up, the lookup
-  fails and the worker goes on without it.
+- **Key:** `CONTEXT7_API_KEY`, because Context7 refused our first run without one. A
+  [free account](https://context7.com/docs/plans-pricing) has 1,000 calls a month. When they are used up,
+  the lookup fails and the worker goes on without it. The key is
+  [in 1Password with those for the tests](setup.md#keys-for-the-workers-tests), and Anthropic adds it to the
+  calls. The container gets nothing of it, not even a stand-in.
 
 **Whether it helps** shows in two places, without more code. The log of a run says how often the worker
 used it and how often it got no answer, and the worker names the library in the pull request if that changed

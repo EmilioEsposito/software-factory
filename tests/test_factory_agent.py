@@ -1320,12 +1320,39 @@ def test_a_misspelled_mcp_server_stops_the_task(cloud, hub, monkeypatch):
     assert cloud.sent("/v1/sessions") == []
 
 
-def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch):
+def test_the_key_for_documentation_never_gets_near_the_worker(
+    cloud, hub, agree, one_password, monkeypatch
+):
+    monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
+    one_password.stdout = '{"CLERK_SECRET_KEY": "sk_test_1", "CONTEXT7_API_KEY": "ctx7sk-1"}'
+    assert factory_agent.main() == 0
+    ((command, _),) = one_password.started
+    assert command[-2:] == ["CLERK_SECRET_KEY", "CONTEXT7_API_KEY"]
+    auth = [entry["auth"] for entry in cloud.sent("/v1/vaults/vault_1/credentials")]
+    assert auth[-1] == {
+        "type": "static_bearer",
+        "mcp_server_url": "https://mcp.context7.com/mcp",
+        "token": "ctx7sk-1",
+    }
+    # Not even its name, because the worker could look for it.
+    assert "CONTEXT7_API_KEY" not in claude.definition("worker", "o/r", "m")["system"]
+    others = [body for method, path, body in cloud.requests if not path.endswith("/credentials")]
+    assert "ctx7sk-1" not in json.dumps(others)
+
+
+def test_a_run_on_a_platform_without_the_mcp_server_goes_on(monkeypatch, hub, cloud):
     for name in factory_agent.PLATFORMS["codex"].NEEDS:
         monkeypatch.setenv(name, "set")
     monkeypatch.setattr(SETTINGS.agents, "worker_mcps", ["context7"])
     monkeypatch.setenv("MODEL", "codex/gpt-6-luna")
+    asked = []
+    monkeypatch.setattr(
+        factory_agent, "worker_keys", lambda token, mcps: asked.append([*mcps]) or {}
+    )
     assert factory_agent.platform("worker")[1] == "gpt-6-luna"
+    bot = SimpleNamespace(repo="owner/repo")
+    factory_agent.Task("title", "text", bot, bot)
+    assert asked == [[]]
     assert "Context7" not in agents.instructions("worker", "owner/repo")
 
 
@@ -1426,7 +1453,7 @@ def test_without_keys_nothing_asks_1password(cloud, hub, agree, one_password, mo
 @pytest.mark.parametrize(
     ("change", "says"),
     [
-        ({"token": ""}, "worker_keys needs the secret OP_SERVICE_ACCOUNT_TOKEN"),
+        ({"token": ""}, "CLERK_SECRET_KEY needs the secret OP_SERVICE_ACCOUNT_TOKEN"),
         ({"keys": {"PATH=x": ["a.com"]}}, "worker_keys has 'PATH=x', which is no name for a "),
         ({"keys": {"KEY": []}}, "worker_keys needs the exact hosts for KEY"),
         ({"keys": {"KEY": ["*.clerk.com"]}}, "worker_keys needs the exact hosts for KEY"),
@@ -1567,7 +1594,7 @@ def test_each_agent_can_have_a_platform_of_its_own(cloud, hub, monkeypatch):
 
     class Another:
         ROLES, MODELS, NEEDS = ("reviewer",), ("its-model",), ()
-        MCPS = ()
+        MCPS = {}
 
         def __init__(self, kind, bot, commit, title, text, cents, model):
             assert (kind, bot.name, cents) == ("reviewer", REVIEWER, 400)

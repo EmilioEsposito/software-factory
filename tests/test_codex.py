@@ -665,7 +665,9 @@ def test_a_wrong_call_gets_an_error(worker, hub, wrong):  # noqa: F811
 def test_the_container_gets_a_stand_in_for_each_key(worker, hub, monkeypatch):  # noqa: F811
     hosts = {"SOME_KEY": ["api.some.example"]}
     monkeypatch.setattr(SETTINGS.agents, "worker_keys", hosts)
-    monkeypatch.setattr(factory_agent, "worker_keys", lambda token: {"SOME_KEY": "the-real-key"})
+    monkeypatch.setattr(
+        factory_agent, "worker_keys", lambda token, mcps: {"SOME_KEY": "the-real-key"}
+    )
     worker.works = [lambda text: worker.commit(UPGRADE) or [OPENS]]
     assert factory_agent.main() == 0
     (credential,) = worker.sent("/vaults/vault_1/credentials")

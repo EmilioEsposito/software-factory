@@ -82,7 +82,6 @@ def platform(kind: str) -> tuple[type[Platform], str]:
         )
     if kind == "worker" and SETTINGS.agents.worker_keys and not chosen.HIDES_KEYS:
         raise FactoryError(f"{name!r} cannot hide worker_keys from the container")
-    # A run can pick a platform that has none of them, and goes on without.
     known = {mcp for each in PLATFORMS.values() for mcp in each.MCPS}
     if kind == "worker" and (unknown := set(SETTINGS.agents.worker_mcps) - known):
         raise FactoryError(f"worker_mcps has {', '.join(sorted(unknown))}, which no platform knows")
@@ -104,7 +103,10 @@ class Task:
         self.link = f"{os.environ['GITHUB_SERVER_URL']}/{self.repo}/actions/runs/{run}"
         self.bots = {"worker": worker, "reviewer": reviewer}
         self.platforms = {kind: platform(kind) for kind in self.bots}
-        self.keys = worker_keys(token)
+        # A run can pick a platform that has none of them. It goes on without.
+        mcps = self.platforms["worker"][0].MCPS
+        wanted = [mcps[mcp] for mcp in SETTINGS.agents.worker_mcps if mcp in mcps]
+        self.keys = worker_keys(token, wanted)
         self.agents = []
         self.screenshots = screenshots.Screenshots(f"{run}-{attempt}")
         # The commit that was checked last, what changes in its lockfiles, and if the tests passed
