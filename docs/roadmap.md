@@ -48,6 +48,21 @@ that tests and AI reviewers check, because a person who approves everything only
   The architecture is open, and the owner may have opinions on it, so ask before designing or trying it.
   Claude's suggestions so far: a test copy of the app, a test sign-in, at most five findings that the
   agent could reproduce, and one trial by hand first.
+- **The factory's own agents do the weekly learning.** The owner's idea, and not decided. Today a scheduled
+  coding agent follows [a skill](setup.md#7-schedule-the-weekly-skills), which is good enough for now, and the
+  schedule stays a thin wrapper. What each part reads and writes points to a design:
+
+  | State | Read or written | Who can already do that |
+  | --- | --- | --- |
+  | The owner's comments and reactions | Read | `lessons.py`, in a job without AI |
+  | Tests and lint rules of a repository | Written | The worker |
+  | The list of lessons, `worker.md` and `reviewer.md` | Read and written | Not the worker: the program refuses changes in `.github`. Allowing these files, always with the owner's approval, needs the owner's yes |
+  | The prompts and programs here | Written | Nobody: the bots of a repository have no access here. The run could only propose it to the owner |
+  | Run logs, older reports and ratings | Read and written | A job can read the logs. The reports need a private place that lasts |
+
+  So Claude suggests one more workflow like [the one for errors](logfire_investigate.md): `lessons.py` finds
+  what is new, the worker gets it as a task with the skill, and the reviewer and the owner see the pull
+  request. That needs no third bot and no other kind of agent. The report can stay a scheduled skill.
 - **Moving keys from 1Password Environments to vaults.** Claude strongly recommends it. The owner has not
   committed to it and wants more discussion first, so don't start on it. Vault items should be editable
   in 1Password's phone app, and each service account would read one small vault. Still open: whether
