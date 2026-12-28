@@ -90,8 +90,26 @@ def test_a_run_tells_what_it_cost_and_how_often_it_went_back():
             "The worker stopped: done. Cost: $1.25",
         )
     )
-    expected = {"dollars": 2.35, "on_plan": 0.58, "fixes": 1, "pull": 9, "end": "done"}
+    # The second time, the worker's session says what all of it cost.
+    expected = {"dollars": 1.25, "on_plan": 0.58, "fixes": 1, "pull": 9, "end": "done"}
     assert found == {**expected, "known": True, "why": None, "found_by": {"reviewer": 1}}
+
+
+def test_each_new_review_counts_in_full():
+    review = "The reviewer is at work on Codex, in session `s`"
+    found = scorecard.read_try(
+        log(
+            f"The worker is at work: {SESSION}",
+            "The worker stopped: done. Cost: $1.11",
+            review,
+            "The reviewer stopped: done. Cost: $0.47",
+            "The worker stopped: done. Cost: $2.33",
+            review,
+            "The reviewer stopped: done. Cost: $0.41",
+            "The worker stopped: retries_exhausted. Cost: $3.62",
+        )
+    )
+    assert (found["dollars"], found["known"], found["fixes"]) == (4.5, True, 2)
 
 
 def test_a_cost_that_openai_did_not_say_is_no_price():

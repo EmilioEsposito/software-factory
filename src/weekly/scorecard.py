@@ -173,15 +173,21 @@ def read_try(log: str) -> dict:
     start = next((i for i, line in enumerate(lines) if first.match(line)), 0)
     lines = lines[start:]
     paid, on_plan, known, on_codex = 0, 0, False, {}  # in cents
+    # What each agent's session had cost when it last stopped. A worker that is sent back goes on in
+    # its session, and then prints what all of it cost, not only the new part.
+    before = {}
     for line in lines:
         if begun := re.match(r"The (\w+) is at work", line):
             on_codex[begun[1]] = "on Codex" in line
+            before[begun[1]] = 0
         if not (found := COST.match(line)):
             continue
-        cents, known = round(float(found[1]) * 100), True
+        agent, so_far, known = line.split()[1], round(float(found[1]) * 100), True
+        cents = so_far - before.get(agent, 0)
+        before[agent] = so_far
         if "Claude plan" in line:
             on_plan += cents
-        elif on_codex.get(line.split()[1]) and (paid + cents) % 100 == 0:
+        elif on_codex.get(agent) and (paid + cents) % 100 == 0:
             # OpenAI did not say what it cost. Then codex.py counts all that was left for the task,
             # which is no price. It shows as a sum of whole dollars.
             known = False
