@@ -68,13 +68,14 @@ def retry(event: dict, repo: str) -> None:
     issue, sender = event["issue"], event["sender"]["login"]
     found = re.match(r"\s*retry\b[\s:,.]*(.*)", event["comment"]["body"], re.I | re.S)
     if not (found and issue["title"].startswith(needs_help.START)):
-        github.report("This comment asks for no retry.")
+        github.tell("This comment asks for no retry")
         return
     if sender != SETTINGS.owner:  # No answer, because in a public repository anybody can comment.
-        github.report(f"Only {SETTINGS.owner} can ask for a retry.")
+        github.tell("Nothing started", f"Only {SETTINGS.owner} can ask for a retry.")
         return
     number, words = issue["number"], found[1].strip()
     said, done = again(repo, needs_help.state(repo, issue), words)
+    github.tell(f"{'Trying again' if done else 'Nothing started'}: issue #{number}", said)
     if not done:
         needs_help.comment(repo, number, said)
         return
@@ -104,9 +105,9 @@ def again(repo: str, state: dict | None, words: str) -> tuple[str, bool]:
         task += f"\n\n# What the owner of the repository says about it\n\n{words}\n"
     if len(task) > MAX_TASK:
         return "This is too long for one task. Say it in fewer words.", False
-    github.start_agent(repo, title, task, state.get("model", ""))
+    link = github.start_agent(repo, title, task, state.get("model", ""))
     return (
-        f"The agents [try again]({github.link_to(repo, github.AGENT)}) now. You hear from them here "
+        f"The agents [try again]({link}) now. You hear from them here "
         "if they need you, or on a pull request.",
         True,
     )
@@ -120,18 +121,20 @@ def main() -> None:
         return
     issue, repo = event["issue"], os.environ["GITHUB_REPOSITORY"]
     number = issue["number"]
-    said = refusal(issue, event["sender"]["login"])
+    said, link = refusal(issue, event["sender"]["login"]), None
     if not said:
         text = TASK.format(body=issue["body"] or issue["title"], number=number)
         # Like a task that the owner starts by hand, it waits for the one before it, and for no
         # open pull request.
-        github.start_agent(repo, issue["title"], text)
+        link = github.start_agent(repo, issue["title"], text)
         said = (
-            f"The agents have this now. [The run]({github.link_to(repo, github.AGENT)}) has the "
-            "title of this issue. It ends with a pull request, or with an issue "
+            f"The agents have this now. [The run]({link}) ends with a pull request, or with an issue "
             f"“{needs_help.START}…” that says why not. To try again, add the label `{LABEL}` again."
         )
-    github.report(said)
+    if link:
+        github.tell(f"Started the agent on issue #{number}", github.linked(github.RUN, link))
+    else:
+        github.tell(f"No agent started for issue #{number}", said)
     path = f"repos/{repo}/issues/{number}"
     github.run("gh", "api", f"{path}/comments", "-f", f"body={said}")
     # Without the label, adding it again is a new start.

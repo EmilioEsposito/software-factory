@@ -14,7 +14,7 @@ from light_factory import agent_task
 from light_factory.platforms import claude_gha
 from shared import github, lockfiles, needs_help
 from shared.settings import SETTINGS
-from triggers import issues
+from triggers import errors_follow, issues
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SOURCE = Path(github.__file__).parents[1]
@@ -62,7 +62,7 @@ def test_a_shared_workflow_can_do_nothing_by_itself(lane):
     assert "github.ref == 'refs/heads/main'" in first["if"]
 
 
-@pytest.mark.parametrize("name", JOBS)
+@pytest.mark.parametrize("name", [n for n in JOBS if n != "result"])  # That one runs no program.
 def test_every_job_has_both_repositories_side_by_side(name):
     ours, factory = (step["with"] for step in steps_with(JOBS[name], "actions/checkout"))
     assert ours["path"] == "repo" and "repository" not in ours
@@ -140,9 +140,11 @@ def test_updates_keep_write_access_away_from_package_managers():
     # `actions` starts another run, or the agent. Nothing may push with the workflow's token.
     access = {name: writes(job) for name, job in jobs.items()}
     land = {"actions", "id-token", "issues"}
-    assert access == {"plan": {"actions"}, "resolve": set(), "land": land}
+    assert access == {"plan": {"actions"}, "resolve": set(), "land": land, "result": set()}
     assert jobs["resolve"]["permissions"] == {"contents": "read"}
     for name, job in jobs.items():
+        if name == "result":
+            continue  # It has no access to anything.
         trusted = name == "land"
         assert ("secrets." in json.dumps(job)) == trusted
         assert job.get("environment") == ("factory" if trusted else None)
@@ -217,11 +219,48 @@ def test_the_job_that_holds_the_keys():
 
 
 def test_the_errors_have_a_key_of_their_own():
-    (job,) = SHARED["factory-errors"]["jobs"].values()
+    job, *others = SHARED["factory-errors"]["jobs"].values()
+    assert "secrets." not in json.dumps(others) and not any(writes(other) for other in others)
     assert job["environment"] == "factory-logfire", "not the one with the keys of the bots"
     # It starts the agents, and it lists the errors that have to wait for the owner.
     needs = {"actions": "write", "contents": "read", "issues": "write", "pull-requests": "read"}
     assert job["permissions"] == needs
+
+
+def test_the_names_of_the_jobs_say_what_became_of_the_errors():
+    """The phone app of GitHub shows nothing else, and for a skipped job the code of its name."""
+    jobs = SHARED["factory-errors"]["jobs"]
+    assert jobs["agent"]["name"].startswith("${{ needs.investigate.outputs.answer || '")
+    assert "answer" in jobs["investigate"]["outputs"]
+    assert jobs["agent"]["if"] == "${{ always() && needs.investigate.result != 'skipped' }}"
+    waits = int(jobs["agent"]["timeout-minutes"])
+    assert errors_follow.MINUTES + 5 < waits, "it ends by itself, with a result for the last job"
+
+
+@pytest.mark.parametrize("lane", LANES)
+def test_the_last_job_says_what_happened(lane):
+    jobs = SHARED[lane]["jobs"]
+    *before, last = jobs
+    assert last == "result"
+    job, first = jobs[last], before[-1] if lane == "factory-errors" else before[0]
+    needs = [job["needs"]] if isinstance(job["needs"], str) else job["needs"]
+    assert needs == ([first] if lane == "factory-errors" else before), "it comes last"
+    assert job["if"] == f"${{{{ always() && needs.{first}.result != 'skipped' }}}}"
+    # The same in all of them, except for the jobs that it asks.
+    ((step),) = job["steps"]
+    assert step["name"] == "What happened" and job["permissions"] == {}
+    assert step["run"] == """printf '%s\\n' "$STORY" | tee -a "$GITHUB_STEP_SUMMARY\""""
+    for text, output in ((job["name"], "result"), (step["env"]["STORY"], "story")):
+        asked = re.findall(rf"needs\.(\w+)\.outputs\.{output} \|\| ", text)
+        assert asked and text.endswith("' }}")
+        for name in asked:
+            (teller,) = [
+                one
+                for one in jobs[name]["steps"]
+                if f".{output} " in jobs[name]["outputs"][output]
+                and one.get("id") == jobs[name]["outputs"][output].split(".")[1]
+            ]
+            assert ".py" in teller["run"]
 
 
 def test_the_job_that_attaches_screenshots_runs_nothing_else():
@@ -236,7 +275,7 @@ def test_the_job_that_attaches_screenshots_runs_nothing_else():
 
 
 def test_only_the_label_or_a_retry_starts_the_agents():
-    (job,) = SHARED["factory-issues"]["jobs"].values()
+    job, _ = SHARED["factory-issues"]["jobs"].values()
     assert f"github.event.label.name == '{issues.LABEL}'" in job["if"]
     assert "environment" not in job and "secrets." not in json.dumps(job)
     assert job["permissions"] == {"actions": "write", "contents": "read", "issues": "write"}

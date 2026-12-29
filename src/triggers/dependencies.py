@@ -163,6 +163,24 @@ def report_plan(plan: dict) -> None:
         github.report(f"### {title}\n" + ("\n".join(reasons) or "None."))
 
 
+def tell_plan(plan: dict, asked: tuple[str, str] | None) -> None:
+    """What the last job says, unless a later one lands an update."""
+    waits = [
+        f"{a['package']}: {'needs a major upgrade' if lane == 'agent' else a['reason']}"
+        for lane in ("agent", "person")
+        for a in plan[lane]
+    ]
+    story = ["Not updated by this run:\n" + "\n".join(dict.fromkeys(waits))] if waits else []
+    if plan["routine"]:
+        names = ", ".join(unit_id(unit) for unit in plan["routine"])
+        github.tell("The update did not finish", f"It was about {names}.", *story)
+    elif asked:
+        title, link = asked
+        github.tell(f"Started the agent: {title}", github.linked(github.RUN, link), *story)
+    else:
+        github.tell("Nothing to update", *story)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--work", type=Path, required=True, help="folder for the plan")
@@ -189,14 +207,16 @@ def main() -> int:
     plan_file.write_text(json.dumps(plan, indent=1))
     report_plan(plan)
     # On a day with nothing routine, one of the major upgrades goes to the agent.
+    asked = None
     if not plan["routine"] and not args.packages:
-        if title := github.ask_agent(repo, agent_tasks(plan["agent"])):
-            github.report(f"Asked the agent for: {title}")
+        if asked := github.ask_agent(repo, agent_tasks(plan["agent"])):
+            github.report(f"Asked the agent for: {asked[0]}")
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a") as output:
             output.write(f"routine={len(plan['routine'])}\n")
             output.write(f"commit={github.run('git', 'rev-parse', 'HEAD')}\n")
             output.write(f"plan_sha256={digest(plan_file)}\n")
+        tell_plan(plan, asked)
     return 0
 
 

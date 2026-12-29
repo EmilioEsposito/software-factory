@@ -28,6 +28,10 @@ jobs:
     environment: factory-logfire # holds the key for Logfire, and only main can use it
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      answer: ${{ steps.errors.outputs.answer }}
+      task: ${{ steps.errors.outputs.task }}
+      run: ${{ steps.errors.outputs.run }}
     permissions:
       actions: write # start the agents, and see which errors they have had
       contents: read
@@ -49,9 +53,63 @@ jobs:
         with:
           python-version-file: repo/.python-version
       - run: sh .github/software-factory/prepare.sh investigate
-      - run: python ../factory/src/triggers/errors.py
+      - id: errors
+        run: python ../factory/src/triggers/errors.py
         env:
           LOGFIRE_GHA_TOKEN: ${{ secrets.LOGFIRE_GHA_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' }}
           DRY_RUN: ${{ inputs.dry_run }}
+
+  # Named after whether an agent started. It waits for what that one decides.
+  agent:
+    name: ${{ needs.investigate.outputs.answer || 'The run failed' }}
+    needs: investigate
+    if: ${{ always() && needs.investigate.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read # find the run of the agent
+      contents: read
+      issues: read # see what it decided
+    outputs:
+      result: ${{ steps.follow.outputs.result }}
+      story: ${{ steps.follow.outputs.story }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: repo
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: factory
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: repo/.python-version
+      - id: follow
+        run: python ../factory/src/triggers/errors_follow.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANSWER: ${{ needs.investigate.outputs.answer }}
+          TASK: ${{ needs.investigate.outputs.task }}
+          RUN: ${{ needs.investigate.outputs.run }}
+
+  # Says what happened, as its name and in its only step. GitHub's phone app shows nothing else of a run:
+  # docs/runs.md
+  result:
+    name: ${{ needs.agent.outputs.result || 'The run failed' }}
+    needs: agent
+    if: ${{ always() && needs.agent.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: What happened
+        working-directory: .
+        run: printf '%s\n' "$STORY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          STORY: ${{ needs.agent.outputs.story || 'It failed before it could say more. The log of an earlier job says why.' }}

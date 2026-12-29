@@ -128,13 +128,23 @@ Nothing watches production right after a deploy, because most errors are too rar
 that soon. The commit of the error says if the fix was live, however long that takes. Production
 sends it to Logfire as `service_version`. Without it, no error counts as back.
 
+## What a run shows
+
+[Like every run](runs.md), it ends with a job that says what happened, such as "Decided: Wait and see". The job
+before it says whether an agent started: "Started the agent on 1 error", or "No agent started: every error is
+settled for now".
+
+The run waits up to 30 minutes for the decisions, but not for the tests or the review of a fix. If the
+agent needs longer, the last job says so, and the issue gets the decisions later. The issue links the
+session of the agent already while it is at work.
+
 ## Operating it
 
 - **See what it would do:** `gh workflow run factory-errors.yml -f dry_run=true`. The run's
   summary starts with the answer: "would start the agent with 3 errors", or "would not start the agent" and
   why. An agent at work, too many open pull requests and switched-off agents count as well, as they are at
   that moment. Then come the settled errors, and last the exact task that a session would get. The
-  standing instructions are only linked. A dry run starts nothing and writes nothing on GitHub.
+  standing instructions are only linked. The log leaves the task out. A dry run starts nothing and writes nothing on GitHub.
   The summary of a real run looks the same.
 - **Look at an error again:** delete its row and its entry in the hidden comment of the issue "Errors from
   production", or delete the issue to start over.

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
+import textwrap
 import time
 import traceback
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +21,9 @@ AGENT, UPDATES = "factory-agent-task.yml", "factory-dependencies.yml"
 # GitHub keeps the runs from before 2026-12-28 under the name that the file had then. The scorecard
 # reads the last 90 days, so this can go in April 2027.
 AGENT_BEFORE = "factory_agent.yml"
+# What the links are called that a run tells
+RUN = "The agent's run"
+SESSION = "What the agent says, only for the owner"
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
 FULL = f"{MAX_PULLS} pull requests of the agents are open, which is the limit"
 # GitHub ended these runs before their first job, for example because the agents were switched off.
@@ -57,6 +63,11 @@ def wait_for(check, minutes: int, every: int = 20):
 
 def report(text: str) -> None:
     print(text, flush=True)
+    summarize(text)
+
+
+def summarize(text: str) -> None:
+    """Only on the page of the run, not in the log, which is all that GitHub's phone app shows."""
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a") as summary:
             summary.write(text + "\n\n")
@@ -177,9 +188,41 @@ def watch_main(repo: str, pull: str, sha: str) -> None:
 # --- The factory's workflows ------------------------------------------------
 
 
+def output(**values: str) -> None:
+    """For the next jobs of the run."""
+    if not (path := os.environ.get("GITHUB_OUTPUT")):
+        return
+    with open(path, "a") as file:
+        for name, value in values.items():
+            end = f"end-{uuid.uuid4()}"  # which no value can contain
+            file.write(f"{name}<<{end}\n{value}\n{end}\n" if "\n" in value else f"{name}={value}\n")
+
+
+def tell(result: str, *story: str) -> None:
+    """Say what happened, for the last job of the run.
+
+    GitHub's phone app shows only the names of the jobs and their logs. So the last job of each of our
+    workflows has the result as its name, and its only step prints the rest. Everybody can read both if the
+    repository is public.
+    """
+    output(result=" ".join(result.replace("`", "").split()), story="\n\n".join((result, *story)))
+
+
+def headline(text: str) -> str:
+    """The first line of a report, short enough for the name of a job."""
+    first = re.sub(r"https://\S+/pull/(\d+)", r"#\1", text.splitlines()[0]).replace("**", "")
+    return textwrap.shorten(first, 100, placeholder=" …").rstrip(".:")
+
+
+def linked(name: str, link: str) -> str:
+    """A log shows a link only as text, so it gets a line of its own."""
+    return f"{name}:\n{link}"
+
+
 def link_to(repo: str, workflow: str) -> str:
     """The page with its runs."""
-    return f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/{workflow}"
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    return f"{server}/{repo}/actions/workflows/{workflow}"
 
 
 def agent_runs(ask) -> list[dict]:
@@ -224,8 +267,10 @@ def agents_now(repo: str) -> tuple[set[str], bool, list[str]]:
     return had, any(entry["status"] != "completed" for entry in runs), pulls
 
 
-def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
+def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> tuple[str, str] | None:
     """Start the agent on the first upgrade that it has not had this month, if it is free.
+
+    Return the title and the link to the run.
 
     It is free when it is not running and has fewer than MAX_PULLS pull requests open. An upgrade
     also waits for the one before it, because both would change the same lockfiles.
@@ -237,8 +282,7 @@ def ask_agent(repo: str, tasks: list[tuple[str, str]]) -> str | None:
     if not waiting or busy or len(pulls) >= MAX_PULLS or any(is_upgrade(p) for p in pulls):
         return None  # The alert stays open on GitHub, so the owner needs no word about it.
     title, task = waiting[0]
-    start_agent(repo, title, task)
-    return title
+    return title, start_agent(repo, title, task)
 
 
 def no_room(repo: str) -> str | None:
@@ -249,8 +293,11 @@ def no_room(repo: str) -> str | None:
     return FULL if len(pulls) >= MAX_PULLS else None
 
 
-def start_agent(repo: str, title: str, task: str, model: str = "") -> None:
+def start_agent(repo: str, title: str, task: str, model: str = "") -> str:
+    """Start the agents' workflow, and return the link to its run."""
     texts = ("-f", f"title={title}", "-f", f"task={task}")
     if model:  # Only then, because an older copy of the workflow does not know it.
         texts += ("-f", f"model={model}")
-    run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
+    said = run("gh", "workflow", "run", AGENT, "--repo", repo, "--ref", "main", *texts)
+    found = re.search(r"https://\S+/actions/runs/\d+", said)
+    return found[0] if found else link_to(repo, AGENT)

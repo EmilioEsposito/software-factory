@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import textwrap
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from shared import github
@@ -138,6 +139,12 @@ class Record:
     def decide(self, name: str, verdict: str, why: str, **known) -> None:
         self.entries[name] |= {"verdict": verdict, "why": why, "at": now(), **known}
 
+    def at_work(self, title: str, session: str) -> None:
+        """Link the session while it is still at work."""
+        for error in self.of_task(title).values():
+            self.entries[error["name"]]["session"] = session
+        self.save()
+
     def save(self) -> None:
         oldest = (datetime.now(UTC) - timedelta(days=KEEP_DAYS)).isoformat()
         newest = sorted(self.entries.items(), key=lambda item: item[1]["at"], reverse=True)
@@ -168,6 +175,23 @@ def decision(entry: dict) -> str:
     if entry.get("verdict") == "fixed" and entry.get("pull"):
         return f"Fix in #{entry['pull']}"
     return VERDICTS.get(entry.get("verdict"), "Not decided yet")
+
+
+def decided(errors: list[dict]) -> str:
+    """What a session decided about its errors, on one line and without their names."""
+    counted = Counter(decision(error) for error in errors)
+    if len(errors) == 1:
+        return decision(errors[0])
+    return ", ".join(f"{count} × {name}" for name, count in counted.items())
+
+
+def told(errors: list[dict]) -> list[str]:
+    """Each error with its decision, as in the table."""
+    return [
+        f"- {cell(error['name'])}: {decision(error)}. "
+        + (cell(error["why"]) if error.get("why") else "")
+        for error in errors
+    ]
 
 
 def is_open(entry: dict) -> bool:

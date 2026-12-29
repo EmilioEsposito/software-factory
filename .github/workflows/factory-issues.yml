@@ -25,6 +25,9 @@ jobs:
       && github.event.issue.user.login == 'github-actions[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      result: ${{ steps.issue.outputs.result }}
+      story: ${{ steps.issue.outputs.story }}
     permissions:
       actions: write # start the agents
       contents: read
@@ -43,7 +46,24 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version-file: repo/.python-version
-      - run: python ../factory/src/triggers/issues.py
+      - id: issue
+        run: python ../factory/src/triggers/issues.py
         env:
           GH_TOKEN: ${{ github.token }}
           AGENT_IS_ON: ${{ vars.FACTORY_AGENTS == 'true' }}
+
+  # Says what happened, as its name and in its only step. GitHub's phone app shows nothing else of a run:
+  # docs/runs.md
+  result:
+    name: ${{ needs.issue.outputs.result || 'The run failed' }}
+    needs: issue
+    if: ${{ always() && needs.issue.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: What happened
+        working-directory: .
+        run: printf '%s\n' "$STORY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          STORY: ${{ needs.issue.outputs.story || 'It failed before it could say more. The log of an earlier job says why.' }}

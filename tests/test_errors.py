@@ -553,10 +553,11 @@ def workflow(monkeypatch, tmp_path, hub):
     monkeypatch.setattr(job.urllib.request, "urlopen", open_url)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check())
     monkeypatch.setattr(github, "no_room", lambda *given: open_url.no_room)
-    monkeypatch.setattr(github, "start_agent", lambda *task: given.append(task))
+    monkeypatch.setattr(github, "start_agent", lambda *task: given.append(task) or "https://run/5")
     monkeypatch.setenv("LOGFIRE_GHA_TOKEN", "key-for-logfire")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
     return open_url, asked, given
 
 
@@ -570,8 +571,14 @@ def test_a_run_gives_the_tasks_to_the_agents(workflow, tmp_path, capsys):
     assert repo == "owner/repo" and title.startswith(f"{triage.TASK} (")
     shown = (tmp_path / "summary").read_text()
     assert shown.startswith("# Starting the agent with 1 error\n")
-    assert shown.endswith(f"\n---\n\n{text}\n\n"), "nothing of ours can look like the task"
+    assert shown.endswith(f"\n---\n\n{text}\n\n</details>\n\n"), (
+        "nothing of ours can look like the task"
+    )
     assert "## 1. Status 400" in text and '\nTriage: [{"error": 1, ' in text
+    # The phone app shows only the log, so the long text stays out of it.
+    assert text not in capsys.readouterr().out
+    output = (tmp_path / "output").read_text()
+    assert output == f"answer=Started the agent on 1 error\ntask={title}\nrun=https://run/5\n"
     ((number, known),) = triage.Record("owner/repo").of_task(title).items()
     assert (number, known["given"], known["times"]) == (1, 1, 4) and "verdict" not in known
 
@@ -608,9 +615,13 @@ def test_a_run_first_says_why_no_session_starts(
     job.main()
     shown = (tmp_path / "summary").read_text()
     assert says in shown.splitlines()[0]
-    assert ("## The task for the agent, with 1 error" in shown) == bool(rows and not known)
+    assert ("The task for the agent, with 1 error" in shown) == bool(rows and not known)
     assert ("## Settled for now" in shown) == bool(known)
     assert given == [] and hub.asked == [] and (hub.issue or {}) == before
+    (answer,) = (tmp_path / "output").read_text().splitlines()
+    starts = "would start the agent on 1 error" if "would start" in says else "no agent: "
+    assert answer.startswith("answer=" + (f"Dry run: {starts}" if dry else "No agent started: "))
+    assert "`" not in answer
 
 
 @pytest.mark.parametrize("dry", ["true", "false"])

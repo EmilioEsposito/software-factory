@@ -75,6 +75,8 @@ Each workflow runs the code on `main` here. A change reaches every repository wi
 so does reverting it. A repository can stay on an older version by putting its commit after the `@`
 in its workflows.
 
+Every run ends with a job that is named after [what happened](docs/runs.md), also in GitHub's phone app.
+
 ## What is where
 
 ```text
@@ -82,6 +84,7 @@ src
 ├── triggers                      WHAT FINDS WORK, NO AI
 │   ├── dependencies.py           factory-dependencies: Dependabot's security alerts
 │   ├── errors.py                 factory-errors: new errors in production
+│   ├── errors_follow.py          its next job: waits for what the agent decides
 │   └── issues.py                 factory-issues: a label or a comment of the owner
 │
 ├── dark_factory                  A SCRIPT, NO AI
