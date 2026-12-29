@@ -71,6 +71,12 @@ that tests and AI reviewers check, because a person who approves everything only
   committed to it and wants more discussion first, so don't start on it. Vault items should be editable
   in 1Password's phone app, and each service account would read one small vault. Still open: whether
   editing on a phone works well enough, and whether it changes the line on the laptop under "Not planned".
+- **A Slack bot for the factory.** The owner's idea, and not decided. Claude suggests two steps:
+  1. One bot, "Software Factory", posts when an error check has finished, also when the decision is to wait, and
+     when something needs a person. The worker writes the text and the factory's code sends it, so the
+     worker holds no key for Slack.
+  2. Later, the owner starts a run from Slack. That needs a small receiver that is always on, and a check on
+     who may start one.
 
 ## Not planned
 
