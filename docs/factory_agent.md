@@ -334,6 +334,8 @@ agents which go in circles are stopped.
 
 ## Operating it
 
+[The last job of a run](runs.md) says how the task ended.
+
 - **Watch it:** the pull request has the discussion, and each review says what nobody checked: not
   the worker, the tests or the reviewer. The run's summary links to each session in the Console,
   which shows every step and the cost.

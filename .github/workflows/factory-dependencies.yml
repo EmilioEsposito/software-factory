@@ -62,6 +62,8 @@ jobs:
       routine: ${{ steps.plan.outputs.routine }}
       commit: ${{ steps.plan.outputs.commit }}
       plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+      result: ${{ steps.plan.outputs.result }}
+      story: ${{ steps.plan.outputs.story }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -145,6 +147,9 @@ jobs:
     environment: factory # the bots sign in only from here, and only main can use it
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      result: ${{ steps.land.outputs.result }}
+      story: ${{ steps.land.outputs.story }}
     permissions:
       actions: write # read the Tests run and start a follow-up run or the agent
       contents: read
@@ -194,7 +199,8 @@ jobs:
           name: update
           path: work/update
         continue-on-error: true # land reports a missing update
-      - env:
+      - id: land
+        env:
           GH_TOKEN: ${{ github.token }}
           WORKER_TOKEN: ${{ steps.worker.outputs.token }}
           WORKER_SLUG: ${{ steps.worker.outputs.app-slug }}
@@ -204,3 +210,19 @@ jobs:
           git config user.name "${WORKER_SLUG}[bot]"
           git config user.email "${WORKER_SLUG}[bot]@users.noreply.github.com"
           python ../factory/src/dark_factory/update_dependencies.py land --work ../work --min-age-days "$MIN_AGE_DAYS"
+
+  # Says what happened, as its name and in its only step. GitHub's phone app shows nothing else of a run:
+  # docs/runs.md
+  result:
+    name: ${{ needs.land.outputs.result || needs.plan.outputs.result || 'The run failed' }}
+    needs: [plan, resolve, land]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: What happened
+        working-directory: .
+        run: printf '%s\n' "$STORY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          STORY: ${{ needs.land.outputs.story || needs.plan.outputs.story || 'It failed before it could say more. The log of an earlier job says why.' }}

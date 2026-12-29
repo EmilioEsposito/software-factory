@@ -52,6 +52,9 @@ jobs:
     environment: factory # the bots sign in only from here, and only main can use it
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    outputs:
+      result: ${{ steps.task.outputs.result }}
+      story: ${{ steps.task.outputs.story }}
     permissions:
       actions: read # read the Tests run and its log
       contents: read
@@ -150,3 +153,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}
+
+  # Says what happened, as its name and in its only step. GitHub's phone app shows nothing else of a run:
+  # docs/runs.md
+  result:
+    name: ${{ needs.task.outputs.result || 'The run failed' }}
+    needs: [task, screenshots]
+    if: ${{ always() && needs.task.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: What happened
+        working-directory: .
+        run: printf '%s\n' "$STORY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          STORY: ${{ needs.task.outputs.story || 'It failed before it could say more. The log of an earlier job says why.' }}

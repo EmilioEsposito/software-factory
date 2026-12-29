@@ -546,8 +546,16 @@ def asked_owner(hub, link: str = PULL) -> str:
 
 def why_it_failed() -> str:
     """What the last step of the workflow puts into the issue."""
-    (line,) = Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
+    line, *_ = Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
+    assert line.startswith("reason=") and told()[0].startswith("The agents ")
     return line.removeprefix("reason=")
+
+
+def told() -> tuple[str, str]:
+    """What the last job of the run says: its name, and the text in its only step."""
+    text = Path(os.environ["GITHUB_OUTPUT"]).read_text()
+    (found,) = re.findall(r"^result=(.*)\nstory<<(\S+)\n(.*)\n\2\n", text, re.M | re.S)
+    return found[0], found[2]
 
 
 def test_a_change_merges_when_the_tests_and_the_reviewer_agree(cloud, hub, agree, capsys):
@@ -556,6 +564,9 @@ def test_a_change_merges_when_the_tests_and_the_reviewer_agree(cloud, hub, agree
     subject, _, message, _, link = hub.git("log", "-1", "--format=%B", "main").split("\n")
     assert subject == f"{TITLE} (#9)" and message.startswith("An AI agent wrote this change")
     assert link == "https://github.com/owner/repo/actions/runs/42"
+    result, story = told()
+    assert result.startswith("Merged") and result.endswith(" #9")
+    assert f"The task: {TITLE}\n" in story and f"The pull request:\n{PULL}" in story
     assert hub.git("rev-parse", "main^") == hub.start
     assert hub.git("branch", "--format=%(refname:short)") == "main"
     assert [call[:3] for call in hub.calls] == [
@@ -951,7 +962,8 @@ def test_a_task_can_offer_to_end_without_a_change(cloud, hub, monkeypatch, capsy
     cloud.turns["worker"] = [lambda text: None]
     cloud.says = ["I look.", f"{start} a later\ncommit has fixed it."]
     assert agent_task.main() == 0
-    assert hub.calls == [] and not Path(os.environ["GITHUB_OUTPUT"]).exists()
+    assert hub.calls == []
+    assert told()[0] == "Nothing to do: a later commit has fixed it"
     printed = capsys.readouterr().out
     assert f"## {TITLE}\n\n{OFFER}\n" in printed
     assert f"\n{start} a later commit has fixed it.\n" in printed
@@ -2046,7 +2058,12 @@ def test_a_fix_can_be_taken_out_of_a_group(cloud, hub, errors):
     assert agent_task.main() == 0
     assert "a title that names what it fixes" in cloud.messages(1)[0]
     (record,) = records
-    first, last = ([entry["verdict"] for entry in saved.values()] for saved in record.saved)
+    started, *decided = record.saved
+    assert all(
+        entry["session"].startswith("https://platform.claude.com/") and "verdict" not in entry
+        for entry in started.values()
+    ), "the owner can open the session while it is at work"
+    first, last = ([entry["verdict"] for entry in saved.values()] for saved in decided)
     assert (first, last) == (["fixed", "fixed", "ignore"], ["fixed", "next", "ignore"])
     a, b, c = record.entries.values()
     assert (a["pull"], a["fixes"], a["sha"]) == (9, 1, hub.start)
@@ -2063,6 +2080,10 @@ def test_no_error_has_to_need_a_change(cloud, hub, errors, capsys, monkeypatch):
     assert (
         "\nNothing to do: no error needs a change now. https://issue/3\n" in capsys.readouterr().out
     )
+    result, story = told()
+    assert result == "Decided: 1 × Wait and see, 1 × You have to look, 1 × Not decided yet"
+    assert "\n- `'b'`: You have to look. `Why owner.`\n" in story
+    assert "the owner:\nhttps://platform.claude.com/" in story and "I looked" not in story
     assert records[0].entries["`a`"]["verdict"] == "wait"
     assert "verdict" not in records[0].entries["`c`"], "the next session gets it"
     assert asked == [("owner/repo", "`b`", "Why owner.", "https://t", "## 1. `b`\n\n- fact b")]
@@ -2077,7 +2098,7 @@ def test_a_session_that_stops_early_is_reported(cloud, hub, errors, stop):
     # GitHub can show this to everybody.
     assert "I ran out" not in why_it_failed() and "platform.claude.com" in why_it_failed()
     # What it did decide still counts.
-    assert len(errors[0][0].saved) == (stop == "budget_reached")
+    assert len(errors[0][0].saved) == 1 + (stop == "budget_reached")
 
 
 @pytest.mark.parametrize(("cents", "given"), [(0, 0), (40, 1)])
@@ -2088,7 +2109,7 @@ def test_a_session_that_never_worked_does_not_count(cloud, hub, errors, monkeypa
     assert agent_task.main() == 1
     assert why_it_failed().startswith("no pull request (retries_exhausted")
     assert {entry["given"] for entry in errors[0][0].entries.values()} == {given}
-    assert len(errors[0][0].saved) == (cents == 0)
+    assert len(errors[0][0].saved) == 1 + (cents == 0)
 
 
 def test_an_older_pull_request_gets_the_names_and_not_the_list(cloud, hub, errors):

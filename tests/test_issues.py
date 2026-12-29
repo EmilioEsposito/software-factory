@@ -21,6 +21,7 @@ def label(tmp_path, monkeypatch):
         monkeypatch.setenv("GITHUB_REPOSITORY", "octocat/example")
         monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
         monkeypatch.setenv("AGENT_IS_ON", on)
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
         commands = []
         monkeypatch.setattr(github, "run", lambda *command: commands.append(command) or "")
         issues.main()
@@ -29,10 +30,11 @@ def label(tmp_path, monkeypatch):
     return add
 
 
-def test_the_owners_issue_becomes_a_task(label):
+def test_the_owners_issue_becomes_a_task(label, tmp_path):
     start, comment, removal = label()
     assert start[:4] == ("gh", "workflow", "run", "factory-agent-task.yml")
     assert "title=A blue door" in start
+    assert (tmp_path / "output").read_text().startswith("result=Started the agent on issue #7\n")
     task = next(word for word in start if word.startswith("task="))
     assert task.startswith("task=Make it blue.\n") and "`Closes #7`" in task
     assert comment[2] == "repos/octocat/example/issues/7/comments"
@@ -61,7 +63,9 @@ def test_a_text_with_braces_stays_as_it_is(label):
         ({"on": "false"}, "are off"),
     ],
 )
-def test_anything_else_gets_an_answer_and_starts_nothing(label, given, why):
+def test_anything_else_gets_an_answer_and_starts_nothing(label, tmp_path, given, why):
     comment, removal = label(**given)
     assert comment[2].endswith("/7/comments") and why in comment[-1]
     assert "DELETE" in removal
+    told = (tmp_path / "output").read_text()
+    assert told.startswith("result=No agent started for issue #7\n") and why in told

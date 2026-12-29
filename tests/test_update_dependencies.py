@@ -412,6 +412,8 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
         # Otherwise GitHub also lists the runs that a stranger's pull request started.
         on_purpose = ("--event", "workflow_dispatch") in zip(command, command[1:], strict=False)
         others = [] if on_purpose else [agent_run("a"), agent_run("b", "in_progress")]
+        if command[1] == "workflow":
+            return "https://github.com/owner/repo/actions/runs/7"
         rows = {"run": runs + others, "pr": pulls}.get(command[1], [])
         fields = command[command.index("--json") + 1].split(",") if rows else []
         return json.dumps([{field: row[field] for field in fields} for row in rows])
@@ -420,7 +422,9 @@ def test_the_agent_gets_one_new_task_at_a_time(monkeypatch, runs, pulls, started
     assert github.ask_agent("owner/repo", TASKS) is None
     assert calls == [], "the agent is off until its variable is set"
     monkeypatch.setenv("AGENT_IS_ON", "true")
-    assert github.ask_agent("owner/repo", TASKS) == (started and f"Upgrade `{started}` to 2")
+    link = "https://github.com/owner/repo/actions/runs/7"
+    asked = started and (f"Upgrade `{started}` to 2", link)
+    assert github.ask_agent("owner/repo", TASKS) == asked
     asked = [call for call in calls if call[1] == "workflow"]
     assert len(asked) == bool(started)
     assert not started or asked[0][-5:] == (
@@ -441,6 +445,33 @@ def test_errors_wait_until_there_is_room(monkeypatch, status, pulls, reason):
     answers = {"run": [agent_run("", status)], "pr": pulls}
     monkeypatch.setattr(github, "run", lambda *command: json.dumps(answers[command[1]]))
     assert github.no_room("owner/repo") == reason
+
+
+@pytest.mark.parametrize(
+    ("plan", "asked", "result", "says"),
+    [
+        ({}, None, "Nothing to update", ""),
+        (
+            {"agent": [{"package": "webby", "reason": "x"}]},
+            ("Upgrade `webby` to 2", "https://run/7"),
+            "Started the agent: Upgrade webby to 2",
+            "The agent's run:\nhttps://run/7\n\nNot updated by this run:\nwebby: needs a major upgrade",
+        ),
+        (
+            {"routine": [{"ecosystem": "npm", "package": "webby"}]},
+            None,
+            "The update did not finish",  # because the job that lands it says more
+            "It was about npm:webby.",
+        ),
+    ],
+)
+def test_the_last_job_says_what_became_of_the_plan(
+    monkeypatch, tmp_path, plan, asked, result, says
+):
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    dependencies.tell_plan({"routine": [], "agent": [], "person": []} | plan, asked)
+    text = (tmp_path / "output").read_text()
+    assert text.startswith(f"result={result}\n") and says in text
 
 
 @pytest.mark.parametrize(
@@ -1277,8 +1308,11 @@ def test_a_single_failure_stops(failing_alone):
 
 def test_a_single_failure_goes_to_the_agent(failing_alone, monkeypatch):
     landing, start, tasks = failing_alone, failing_alone.main(), []
-    monkeypatch.setattr(github, "ask_agent", lambda repo, found: tasks.extend(found) or "asked")
-    assert "The agent has it now" in landing.land()
+    monkeypatch.setattr(
+        github, "ask_agent", lambda repo, found: tasks.extend(found) or ("", "https://run/7")
+    )
+    said = landing.land()
+    assert "The agent has it now" in said and said.endswith("\nhttps://run/7")
     ((title, task),) = tasks
     assert title == "Upgrade `webby` to 1.4.4" and "fails the tests" in task
     assert "- Alert 1 (high) for pnpm-lock.yaml: affects `< 1.4.4`, first fixed in 1.4.4\n" in task

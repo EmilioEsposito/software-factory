@@ -94,6 +94,14 @@ def test_the_issue_keeps_what_was_decided(hub):
     assert triage.Record("owner/repo").entries["`a`"]["why"] == why
 
 
+def test_one_line_says_what_a_session_decided():
+    wait, fixed = {"verdict": "wait"}, {"verdict": "fixed", "pull": 7}
+    assert triage.decided([wait]) == "Wait and see"
+    assert triage.decided([fixed, wait, fixed, {}]) == (
+        "2 × Fix in #7, 1 × Wait and see, 1 × Not decided yet"
+    )
+
+
 @pytest.mark.parametrize(("verdict", "given"), [(None, 2), ("next", 2), ("wait", 1), ("fixed", 1)])
 def test_a_new_session_counts_until_the_error_is_settled(hub, verdict, given):
     record = triage.Record("owner/repo")

@@ -66,6 +66,10 @@ def task_stopped(repo: str, title: str, task: str, reason: str, model: str = "")
     )
 
 
+# For what a run tells in its last job
+LOOK = f"An open issue “{START}…” says what you can do."
+
+
 def failed_after_merge(repo: str, name: str, reason: str) -> None:
     """Such as the deploy. To try again would make the same change once more."""
     ask(

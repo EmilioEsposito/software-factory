@@ -227,7 +227,7 @@ Do not use `owner` for an error that did no harm.
 
 # The summary of a run ends with the task, which has headings of its own.
 SHOWN = """\
-## The task for the agent, with {count}
+<details><summary>The task for the agent, with {count}</summary>
 
 Everything below the line is the text that the agent gets, word for word. It also gets the same standing
 instructions each time, which are not shown here:
@@ -236,7 +236,9 @@ instructions each time, which are not shown here:
 
 ---
 
-{task}"""
+{task}
+
+</details>"""
 
 CAME_BACK = (
     "**It came back.** {answer}. Production has had that code since, and it happened again. Find out "
@@ -525,9 +527,12 @@ def main() -> None:
     if reason:
         start = "Dry run: would not start" if is_dry_run else "Did not start"
         github.report(f"# {start} the agent, because {reason}")
+        answer = f"{'Dry run: no agent' if is_dry_run else 'No agent started'}: {reason}"
     else:
         start = "Dry run: would start" if is_dry_run else "Starting"
         github.report(f"# {start} the agent with {count}")
+        answer = f"{'Dry run: would start the' if is_dry_run else 'Started the'} agent on {count}"
+    github.output(answer=answer.replace("`", ""))  # the name of the next job, which is plain text
     if len(due) > len(given):
         github.report(f"{len(due) - len(given)} more have to wait for the next run.")
     if settled:
@@ -538,7 +543,8 @@ def main() -> None:
             "there is nowhere to look."
         )
     if given:
-        github.report(SHOWN.format(count=count, repo=repo, task=make_task(given)))
+        github.summarize(SHOWN.format(count=count, repo=repo, task=make_task(given)))
+        print("The summary of this run has the whole task.")
     if is_dry_run or os.environ["AGENT_IS_ON"] != "true":
         return
     if ask:
@@ -552,7 +558,7 @@ def main() -> None:
     if not reason:
         title = f"{triage.TASK} ({datetime.now(UTC):%b %d, %H:%M} UTC)"
         record.give(title, given)
-        github.start_agent(repo, title, make_task(given))
+        github.output(task=title, run=github.start_agent(repo, title, make_task(given)))
 
 
 if __name__ == "__main__":

@@ -116,6 +116,7 @@ class Task:
         self.earlier = None
         # The errors from production that the worker has to decide about, and what it decided
         self.record, self.errors, self.decided = None, {}, {}
+        self.pull = None  # the link to its pull request, once it is known
         if title.startswith((triage.TASK, triage.AGAIN)):
             self.record = triage.Record(self.repo)
             if title.startswith(triage.AGAIN):  # Not earlier, as another session could be writing.
@@ -137,6 +138,9 @@ class Task:
             f"`{self.branch}`. Then open a draft pull request from it to `main` in `{self.repo}`, "
             f"with {called}.{self.offer(before)}",
         )
+        if self.errors:
+            with contextlib.suppress(FactoryError):  # The link is only a convenience.
+                self.record.at_work(self.title, worker.link)
         stopped = worker.finish()
         self.listen(worker)
         self.follow(worker, before)
@@ -152,7 +156,7 @@ class Task:
                 return said
             self.give_back(worker)
             raise FactoryError(f"no pull request ({stopped}): {said}")
-        link = pull["html_url"]
+        link = self.pull = pull["html_url"]
         github.report(f"Its pull request: {link}")
         try:
             reasons = self.get_approval(worker, stopped)
@@ -169,6 +173,23 @@ class Task:
             reasons.append("it has a newer commit, which nobody checked")
         self.on_github("worker", "pr", "ready", link)
         return self.ask_owner(pull, reasons) if reasons else self.merge(pull)
+
+    def tell(self, said: str, stopped: bool = False) -> None:
+        """What the last job of the run says."""
+        errors = [*self.record.of_task(self.title).values()] if self.errors else []
+        if stopped:
+            result = "The agents stopped before it was done"
+        elif self.decided and not self.pull:
+            result = f"Decided: {triage.decided(errors)}"
+        else:
+            result = github.headline(said)
+        # A reviewer's words are on the pull request.
+        session = self.agents[0].link if self.agents else None
+        links = ((github.SESSION, session), ("The pull request", self.pull))
+        story = [github.linked(*one) for one in links if one[1]]
+        if stopped:
+            story.append(needs_help.LOOK)
+        github.tell(result, f"The task: {self.title}", said, *triage.told(errors), *story)
 
     # The errors from production
 
@@ -556,7 +577,7 @@ class Task:
         assigned = f"repos/{self.repo}/issues/{number}/assignees"
         with contextlib.suppress(FactoryError):  # The comment already says everything.
             self.on_github("reviewer", "api", assigned, "-f", f"assignees[]={SETTINGS.owner}")
-        return f"{link} waits for the owner because:\n\n{why}"
+        return f"{link} waits for the owner.\n\nWhy:\n\n{why}"
 
     def question(self) -> str:
         """Ask for the one thing that only the owner knows. No answer is fine, too.
@@ -597,7 +618,7 @@ class Task:
 
 
 def main() -> int:
-    repo, title = os.environ["GITHUB_REPOSITORY"], os.environ["TITLE"]
+    repo, title, task = os.environ["GITHUB_REPOSITORY"], os.environ["TITLE"], None
     try:
         # Taken out of the environment, so no command that this program starts can see a key.
         bots = [
@@ -610,15 +631,20 @@ def main() -> int:
             github.report(f"Only in this run, the worker is on `{picked()}`.")
         with contextlib.closing(Task(title, os.environ["TASK"], *bots, token)) as task:
             claude_gha.TOKEN = os.environ.pop(claude_gha.KEY, "")  # for the same reason
-            github.report(task.run())
+            said = task.run()
+            github.report(said)
+            task.tell(said)
             if not title.startswith(triage.AGAIN):  # The decision settles that one, or does not.
                 name = triage.TASK if title.startswith(triage.TASK) else title
                 needs_help.settle(repo, name)
     except Exception as error:  # Nobody watches these runs, so the last step opens an issue.
         reason = github.explain(error)
         github.report(f"**Stopped:** {reason}")
-        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            output.write(f"reason={reason}\n")
+        github.output(reason=reason)
+        if task:
+            task.tell(reason, stopped=True)
+        else:
+            github.tell("The agents did not start", f"The task: {title}", reason, needs_help.LOOK)
         return 1
     return 0
 

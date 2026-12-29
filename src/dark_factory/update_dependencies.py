@@ -215,8 +215,9 @@ def land(plan: dict, update: Path, repo: str, run_id: str, min_age_days: int) ->
                 start_run(repo, names, min_age_days)
                 return f"Tests failed for the group in {pull}. Trying each package alone."
             why = "The update alone fails the tests, so code has to change with it."
-            if github.ask_agent(repo, [dependencies.agent_task(units[0]["alerts"], why)]):
-                return f"Tests failed with the {names[0]} update in {pull}. The agent has it now."
+            if asked := github.ask_agent(repo, [dependencies.agent_task(units[0]["alerts"], why)]):
+                failed = f"Tests failed with the {names[0]} update in {pull}. The agent has it now."
+                return f"{failed}\n\n{github.linked(github.RUN, asked[1])}"
             raise FactoryError(f"tests failed with the {names[0]} update")
         # `main` needs an approval from somebody who did not push the change.
         reviews = f"repos/{repo}/pulls/{pull.rsplit('/', 1)[1]}/reviews"
@@ -269,6 +270,7 @@ def main() -> int:
     run_id = os.environ["GITHUB_RUN_ID"]
     # The resolve job could have replaced this artifact, so match it to the plan job's output.
     if dependencies.digest(plan_file) != os.environ["PLAN_SHA256"]:
+        github.tell("The update stopped", "The plan changed after it was made.", needs_help.LOOK)
         needs_help.updates_stopped(repo, "the plan changed after it was made")
         return 1
     failed = ""
@@ -282,7 +284,14 @@ def main() -> int:
     finally:
         if later := plan.get("later"):
             start_run(repo, later, args.min_age_days)
-    if names := stuck(plan, update):
+    names = stuck(plan, update)
+    more = [f"Could not update {', '.join(names)}."] * bool(names)
+    more += [needs_help.LOOK] * bool(failed or names)
+    if failed:
+        github.tell("The update stopped", failed, *more)
+    else:
+        github.tell(github.headline(said), said, *more)
+    if names:
         needs_help.updates_stopped(repo, f"could not update {', '.join(names)}")
     elif not failed and "later" not in plan and said.startswith("Merged"):
         # A run that tries each package alone says nothing about the others.
