@@ -577,7 +577,9 @@ class Task:
         assigned = f"repos/{self.repo}/issues/{number}/assignees"
         with contextlib.suppress(FactoryError):  # The comment already says everything.
             self.on_github("reviewer", "api", assigned, "-f", f"assignees[]={SETTINGS.owner}")
-        return f"{link} waits for the owner.\n\nWhy:\n\n{why}"
+        # The run is green either way, so its last job says it in its name.
+        missing = ", and nobody has reviewed it" if self.verdict is None else ""
+        return f"{link} waits for the owner{missing}.\n\nWhy:\n\n{why}"
 
     def question(self) -> str:
         """Ask for the one thing that only the owner knows. No answer is fine, too.

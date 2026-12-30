@@ -6,7 +6,7 @@ step to open. It has one step, "What happened", with the rest:
 | Workflow | The name of the last job, for example | Its text |
 | --- | --- | --- |
 | factory-errors | "Decided: Wait and see", or "Nothing to decide" | Each decision with its reason, and links to the agent's session, its run and the issue with all decisions |
-| factory-agent-task | "#12 waits for the owner", "Merged #12" or "The agents stopped before it was done" | The task, why it ended like this, and links to the worker's session and the pull request |
+| factory-agent-task | "#12 waits for the owner", "#12 waits for the owner, and nobody has reviewed it", "Merged #12" or "The agents stopped before it was done" | The task, why it ended like this, and links to the worker's session and the pull request |
 | factory-dependencies | "Merged #12", "Nothing to update" or "Started the agent: Upgrade x to 2" | What changed, what was not updated and why, and the agent's run |
 | factory-issues | "Started the agent on issue #7", or "No agent started for issue #7" | The agent's run, or why there is none |
 

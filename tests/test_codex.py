@@ -460,6 +460,16 @@ def worker(monkeypatch, cloud, hub, tmp_path):  # noqa: F811
         yield container
 
 
+def test_git_leaves_the_copy_alone_while_it_is_packed(hub, monkeypatch, tmp_path):  # noqa: F811
+    """A fetch started Git's upkeep in the background, and `tar` failed because a file went away."""
+    log = tmp_path / "log"
+    monkeypatch.setenv("GIT_TRACE", str(log))
+    (tmp_path / "copy").mkdir()
+    codex.pack(str(tmp_path / "copy"))
+    said = log.read_text()
+    assert "fetch --depth" in said and "maintenance run" not in said
+
+
 def test_a_worker_on_codex_gets_its_change_to_main(worker, hub, cloud):  # noqa: F811
     def work(text):
         assert worker.sh("git rev-parse HEAD") == hub.start

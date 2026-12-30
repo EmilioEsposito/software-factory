@@ -152,7 +152,10 @@ def pack(folder: str) -> tuple[Path, Path]:
     copy, file = Path(folder, name), Path(folder, "repository.tar")
     origin = github.run("git", "remote", "get-url", "origin")
     main = ("--single-branch", "--branch", "main")
-    github.run("git", "clone", "--bare", *main, depth, origin, str(copy))
+    # Git would otherwise tidy up in the background after a fetch. That goes on when the fetch is over,
+    # and `tar` fails if a file comes or goes while it reads.
+    still = ("--config", "maintenance.auto=false")
+    github.run("git", "clone", "--bare", *still, *main, depth, origin, str(copy))
     # With `main` again, because Git fails if there is nothing to fetch, as before the first task.
     refs = ("refs/heads/main:refs/heads/main", f"{BRANCHES}:{BRANCHES}")
     github.run("git", "-C", str(copy), "fetch", depth, "origin", *refs)
