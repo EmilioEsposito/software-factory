@@ -826,6 +826,8 @@ def test_the_comment_starts_with_how_far_it_is(cloud, hub, monkeypatch, states, 
     assert agent_task.main() == 0
     text = asked_owner(hub)
     assert text.startswith(f"@octocat, {start}")
+    unread = "Nobody has reviewed it" in start
+    assert told()[0] == "#9 waits for the owner" + ", and nobody has reviewed it" * unread
     assert text.index("- **Merge it**") < text.index(
         "(https://github.com/owner/repo/actions/workflows/"
     )
