@@ -18,6 +18,7 @@ from shared import github, settings, triage
 
 START = "Factory needs help: "  # how the title of each such issue starts
 UPDATES = "Update dependencies"
+BY_HAND = "Update what the agents may not change"
 FULL = "Merge or close a pull request"
 BOT = "github-actions[bot]"
 MERGED = "merged "  # how `github.watch_main` starts to say what failed after a merge
@@ -90,7 +91,7 @@ def updates_stopped(repo: str, reason: str) -> None:
     ask(
         repo,
         UPDATES,
-        "**A security update could not be merged.** The check runs again every day, so this can "
+        "**A security update could not be merged.** The check runs again by itself, so this can "
         "also solve itself.",
         reason,
         [
@@ -98,6 +99,21 @@ def updates_stopped(repo: str, reason: str) -> None:
             CLOSE.format(when="you took care of it yourself"),
         ],
         {"updates": True},
+    )
+
+
+def owner_updates(repo: str, reason: str) -> None:
+    """Security fixes in files that steer agents or CI, which no bot may change."""
+    ask(
+        repo,
+        BY_HAND,
+        "**A security fix is out, but the factory may not make it,** because these files steer "
+        "agents or CI.",
+        reason,
+        [
+            "**Update the packages**, or ask a coding agent of yours to do it.",
+            f"**[Dismiss the alert]({server()}/{repo}/security/dependabot)** if they can stay as they are.",
+        ],
     )
 
 

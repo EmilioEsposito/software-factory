@@ -57,7 +57,7 @@
 <text x="32" y="385">decision on each error in here</text>
 <rect class="blue" x="20" y="408" width="300" height="66" rx="8"/>
 <text class="name" x="32" y="429">factory-dependencies</text>
-<text class="code" x="32" y="447">schedule: 09:37 UTC</text>
+<text class="code" x="32" y="447">schedule: every 4 hours from 01:37 UTC</text>
 <text x="32" y="463">Security alerts from Dependabot. Sorts them</text>
 <path class="arrow" d="M100 474V578" marker-end="url(#tip)"/>
 <text class="part" x="120" y="538">Dark factory</text>

@@ -77,6 +77,18 @@ NAMES = {
 LOCKS = [*UV_PROJECTS, NPM_LOCK]
 MANIFESTS = [*UV_PROJECTS.values(), NPM_MANIFEST]
 
+# These steer CI, other coding agents or Git, so a small edit can matter more than it looks. A
+# .gitattributes file, for example, can keep other files out of the diff.
+STEERING = set(
+    ".github .claude .codex .agents .vscode .mcp.json agents.md claude.md codeowners "
+    ".gitattributes .gitmodules".split()
+)
+
+
+def steers(path: str) -> bool:
+    """Whether only a person may change this file."""
+    return not STEERING.isdisjoint(path.lower().split("/"))
+
 
 def read_files(root: Path = Path()) -> dict[str, str]:
     return {path: (root / path).read_text() for path in [*LOCKS, *MANIFESTS]}
