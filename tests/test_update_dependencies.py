@@ -160,6 +160,7 @@ def files(**changed) -> dict[str, str]:
 def alert(package="webby", fix="1.4.4", spec=None, path="pnpm-lock.yaml", number=1) -> dict:
     return {
         "number": number,
+        "kind": "general",
         "severity": "high",
         "path": path,
         "ecosystem": "npm" if path == "pnpm-lock.yaml" else "pip",
@@ -367,11 +368,43 @@ def test_the_owner_hears_about_what_no_bot_may_change(monkeypatch):
     monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.extend(names))
     waiting = {"package": "slow", "reason": "no fixed release yet"}
     dependencies.tell_owner("owner/repo", {"person": [waiting]})
-    assert (asked, settled) == ([], [needs_help.BY_HAND])
+    assert (asked, settled) == ([], [needs_help.MALWARE, needs_help.BY_HAND])
     dependencies.tell_owner(
         "owner/repo", {"person": [waiting, {"package": "webby", "reason": "x", "owner": True}]}
     )
     assert asked == ["webby: x"]
+
+
+def test_malware_goes_to_the_owner_at_once(monkeypatch, tmp_path):
+    """It has no fixed release, which otherwise means that everybody just waits."""
+    bad = {"kind": "malware", "severity": "critical"}
+    for changed in (
+        {"fix": None, "range": ">= 0"},
+        {},  # Also if there is a safe release, because the keys still have to go.
+        {"path": "docs/requirements.txt", "fix": None},
+        {"range": "what nobody can read"},
+    ):
+        plan = dependencies.make_plan([alert() | bad | changed], files())
+        assert not plan["routine"] and not plan["agent"]
+        [found] = plan["person"]
+        assert found["malware"] and "GitHub reports malware in it" in found["reason"]
+
+    asked, settled = [], []
+    monkeypatch.setattr(needs_help, "malware_found", lambda repo, why: asked.append(why))
+    monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.extend(names))
+    dependencies.tell_owner("owner/repo", plan)
+    assert asked == ["webby: GitHub reports malware in it, in pnpm-lock.yaml"]
+    assert settled == [needs_help.BY_HAND]
+
+    told = []
+    monkeypatch.setattr(github, "tell", lambda *said: told.append(said[0]))
+    dependencies.tell_plan(plan, None)
+    assert told == ["Malware in webby"]
+
+
+def test_malware_that_main_no_longer_has_is_over():
+    gone = alert(spec="= 99.0.0", fix=None) | {"kind": "malware"}
+    assert not any(dependencies.make_plan([gone], files()).values())
 
 
 def test_an_update_that_the_agents_have_is_not_tested_again():

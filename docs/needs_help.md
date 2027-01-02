@@ -21,6 +21,7 @@ Each issue lists what you can do. All of it works in GitHub's phone app:
 | An error from production that only its text in Logfire can explain | Gives it back to the agents, with what you saw | The agents leave it alone |
 | A security update | Runs the check again now | The check runs again every 4 hours |
 | A security fix in a file that steers agents or CI, such as a lockfile in `.claude` | Nothing: update it yourself, or ask a coding agent of yours | It stays open |
+| Malware in a package | Nothing: remove it, and replace the keys that it could read. The issue lists the steps | It stays open until `main` no longer has the package |
 | New errors, because the agents have five pull requests open | Nothing: merge or close one of them | They wait |
 | Something that failed after a merge, such as the deploy | Nothing, because the change is on `main` already. Look at what failed | Nobody looks into it |
 

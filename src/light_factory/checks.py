@@ -201,6 +201,30 @@ def python_needs(text: str) -> dict[str, set[str]]:
     return found
 
 
+def check_code_scan(repo: str, commit: str) -> list[str]:
+    """Show the worker what CodeQL found, if the repository uses it and its check failed.
+
+    Return a reason for the owner to decide if there is no result, which the worker cannot change.
+    """
+    scan = github.code_scan(repo, commit)
+    if scan is None:
+        return []
+    result, found = scan
+    if not result or result["conclusion"] not in ("success", "neutral", "skipped", "failure"):
+        return ["CodeQL did not finish, so nobody scanned the code for security bugs"]
+    if result["conclusion"] != "failure":
+        return []
+    listed = "\n\n".join(
+        f"{one['path']}, line {one['start_line']}: {one['title'] or ''}\n{one['message']}"
+        for one in found
+    )
+    raise Problem(
+        "CodeQL finds a security bug in the change.",
+        f"What it found:\n\n{textwrap.indent(listed[:12_000] or 'It lists nothing.', '> ')}\n\n"
+        "If a finding is wrong, do not work around it: change nothing, and say why it is wrong.",
+    )
+
+
 def check_tests(repo: str, commit: str) -> None:
     """Wait for the tests on the pull request, and show the worker why each failed job failed."""
     done = github.finished_tests(repo, commit)

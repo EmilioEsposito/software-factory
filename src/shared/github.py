@@ -24,6 +24,7 @@ AGENT_BEFORE = "factory_agent.yml"
 # What the links are called that a run tells
 RUN = "The agent's run"
 SESSION = "What the agent says, only for the owner"
+SCANNER = "github-advanced-security"  # the app that reports what CodeQL found
 MAX_PULLS = 5  # how many pull requests of the agent may wait for the owner
 FULL = f"{MAX_PULLS} pull requests of the agents are open, which is the limit"
 # GitHub ended these runs before their first job, for example because the agents were switched off.
@@ -107,6 +108,40 @@ def finished_tests(repo: str, sha: str) -> dict | None:
     if done:
         print(f"Tests: {done['conclusion']} {done['html_url']}", flush=True)
     return done
+
+
+def code_scan(repo: str, sha: str) -> tuple[dict | None, list[dict]] | None:
+    """Wait for CodeQL on this commit, and return its result and what it found.
+
+    The jobs "Analyze (python)" and so on scan the code. Then GitHub adds the check "CodeQL", which fails
+    from the severity on that the repository's settings name. None if the repository has no CodeQL. The
+    result is None if it has, but there is none.
+    """
+    url = f"repos/{repo}/commits/{sha}/check-runs?per_page=100"
+
+    def read():
+        pages = run("gh", "api", "--paginate", url, "-q", ".check_runs[]").splitlines()
+        runs = [json.loads(line) for line in pages]
+        result = [r for r in runs if r["name"] == "CodeQL" and r["app"]["slug"] == SCANNER]
+        return result, [r for r in runs if r["name"].startswith("Analyze (")]
+
+    def scanned():
+        result, jobs = read()
+        return all(r["status"] == "completed" for r in result + jobs) or None
+
+    def reported():
+        result, _ = read()
+        return result[0] if result and result[0]["status"] == "completed" else None
+
+    result, jobs = wait_for(read, minutes=2)
+    if not result and not jobs:
+        return None
+    wait_for(scanned, minutes=30)
+    if not (done := wait_for(reported, minutes=3)):  # It can come a moment after the jobs.
+        return None, []
+    print(f"CodeQL: {done['conclusion']} {done['html_url']}", flush=True)
+    found = f"repos/{repo}/check-runs/{done['id']}/annotations?per_page=100"
+    return done, json.loads(run("gh", "api", found))
 
 
 def merge(repo: str, pull: str, sha: str, subject: str, body: str, token: str) -> str:

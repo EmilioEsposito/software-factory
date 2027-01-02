@@ -19,6 +19,7 @@ from shared import github, settings, triage
 START = "Factory needs help: "  # how the title of each such issue starts
 UPDATES = "Update dependencies"
 BY_HAND = "Update what the agents may not change"
+MALWARE = "Remove malware"
 FULL = "Merge or close a pull request"
 BOT = "github-actions[bot]"
 MERGED = "merged "  # how `github.watch_main` starts to say what failed after a merge
@@ -113,6 +114,26 @@ def owner_updates(repo: str, reason: str) -> None:
         [
             "**Update the packages**, or ask a coding agent of yours to do it.",
             f"**[Dismiss the alert]({server()}/{repo}/security/dependabot)** if they can stay as they are.",
+        ],
+    )
+
+
+def malware_found(repo: str, reason: str) -> None:
+    """A package is hostile. What it could read matters more than the update."""
+    alerts = f"{server()}/{repo}/security/dependabot"
+    ask(
+        repo,
+        MALWARE,
+        "**GitHub says that a package is malware.** The factory leaves it alone, because it may "
+        "already have run, and only you can replace the keys that it could read.",
+        reason,
+        [
+            f"**[Open the alert]({alerts})** to see which versions are hostile and what they do.",
+            "**Remove the package**, or go back to a safe version, before anybody installs the packages "
+            "again. A coding agent of yours can do it.",
+            "**Replace the keys** of every place that installed it: your computer, the tests and "
+            "production.",
+            "**Dismiss the alert** if it is wrong, such as for a package of your own with the same name.",
         ],
     )
 
