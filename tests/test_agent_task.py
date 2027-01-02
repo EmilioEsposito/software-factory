@@ -743,7 +743,7 @@ def test_a_scan_without_a_result_goes_to_the_owner(monkeypatch):
 
 
 def test_the_program_waits_for_codeql(monkeypatch):
-    def run(name, status="completed", conclusion="success", app="github-actions"):
+    def run(name, status="completed", conclusion="success", app="github-actions", title=None):
         return {
             "id": 5,
             "name": name,
@@ -751,6 +751,7 @@ def test_the_program_waits_for_codeql(monkeypatch):
             "conclusion": conclusion,
             "html_url": "link",
             "app": {"slug": app},
+            "output": {"title": title},
         }
 
     rounds, asked = [], []
@@ -769,7 +770,11 @@ def test_the_program_waits_for_codeql(monkeypatch):
 
     jobs = run("Analyze (python)")
     done = run("CodeQL", conclusion="failure", app=github.SCANNER)
-    rounds[:] = [[run("Analyze (python)", "in_progress", None)], [jobs], [jobs], [jobs, done]]
+    # GitHub calls its check completed after the first job. That says nothing about the others.
+    missing = "1 configuration not found"
+    early = run("CodeQL", conclusion="neutral", app=github.SCANNER, title=missing)
+    busy = run("Analyze (python)", "in_progress", None)
+    rounds[:] = [[busy], [busy, early], [jobs, early], [jobs], [jobs, early], [jobs, done]]
     assert github.code_scan("owner/repo", "a1") == (done, [FOUND])
     assert "check-runs/5/annotations" in asked[-1][2]
 
