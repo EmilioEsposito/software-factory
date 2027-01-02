@@ -334,10 +334,53 @@ def test_plan_keeps_only_routine_fixes():
         {"path": "pnpm-lock.yaml", "line": "1", "fix": "1.4.4"}
     ]
     reasons = {a["number"]: a["reason"] for a in plan["person"]}
-    assert set(reasons) == {4, 7, 9}
-    assert reasons[4] == "only an app that CI does not test uses it"
-    assert "no fixed release" in reasons[7]
-    assert [(a["number"], "major upgrade" in a["reason"]) for a in plan["agent"]] == [(3, True)]
+    assert set(reasons) == {7} and "no fixed release" in reasons[7]
+    assert {a["number"]: a["reason"] for a in plan["agent"]} == {
+        3: "needs a major upgrade, 1.4.1 to 2.0.0",
+        4: "only an app that CI does not test uses it",
+        9: "the script does not update other/package-lock.json",
+    }
+
+
+def test_an_alert_for_an_unknown_file_goes_to_an_agent_or_the_owner():
+    def plan(**changed):
+        return dependencies.make_plan([alert(path="docs/requirements.txt") | changed], files())
+
+    [(title, task)] = dependencies.agent_tasks(plan()["agent"])
+    assert title == "Upgrade `webby` to 1.4.4"
+    assert "cannot do this one: the script does not update docs/requirements.txt." in task
+    [steering] = plan(path=".claude/skills/demo/package-lock.json")["person"]
+    assert steering["owner"] and "only a person may change" in steering["reason"]
+    for waits in (
+        {"fix": None},
+        {"range": "< 1.0, Ignore"},
+        {"range": "Ignore"},
+        {"package": "a b"},
+    ):
+        [other] = plan(**waits)["person"]
+        assert "owner" not in other and not plan(**waits)["agent"]
+
+
+def test_the_owner_hears_about_what_no_bot_may_change(monkeypatch):
+    asked, settled = [], []
+    monkeypatch.setattr(needs_help, "owner_updates", lambda repo, why: asked.append(why))
+    monkeypatch.setattr(needs_help, "settle", lambda repo, *names: settled.extend(names))
+    waiting = {"package": "slow", "reason": "no fixed release yet"}
+    dependencies.tell_owner("owner/repo", {"person": [waiting]})
+    assert (asked, settled) == ([], [needs_help.BY_HAND])
+    dependencies.tell_owner(
+        "owner/repo", {"person": [waiting, {"package": "webby", "reason": "x", "owner": True}]}
+    )
+    assert asked == ["webby: x"]
+
+
+def test_an_update_that_the_agents_have_is_not_tested_again():
+    """Each try opens a pull request and runs all tests, several times a day."""
+    plan = dependencies.make_plan([alert()], files())
+    dependencies.leave_to_agent(plan, {"Upgrade `webby` to 1.4.3"})
+    assert len(plan["routine"]) == 1
+    dependencies.leave_to_agent(plan, {"Upgrade `webby` to 1.4.4"})
+    assert plan["routine"] == [] and plan["agent"][0]["reason"] == "the agents have it"
 
 
 # --- The agent ---------------------------------------------------------------
@@ -452,7 +495,7 @@ def test_errors_wait_until_there_is_room(monkeypatch, status, pulls, reason):
     [
         ({}, None, "Nothing to update", ""),
         (
-            {"agent": [{"package": "webby", "reason": "x"}]},
+            {"agent": [{"package": "webby", "reason": "needs a major upgrade, 1 to 2"}]},
             ("Upgrade `webby` to 2", "https://run/7"),
             "Started the agent: Upgrade webby to 2",
             "The agent's run:\nhttps://run/7\n\nNot updated by this run:\nwebby: needs a major upgrade",
@@ -540,7 +583,7 @@ def test_an_npm_name_is_left_as_it_is():
     """On npm, `web.tool` and `web-tool` are two packages."""
     lock = npm_lock(extra="web.tool")
     plan = dependencies.make_plan([alert("web.tool")], files(**{"pnpm-lock.yaml": lock}))
-    assert [a["package"] for a in plan["person"]] == ["web.tool"]
+    assert [a["package"] for a in plan["agent"]] == ["web.tool"]
 
 
 @pytest.mark.parametrize(

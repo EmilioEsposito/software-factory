@@ -1630,7 +1630,7 @@ def test_an_agent_that_takes_too_long_is_stopped(cloud, hub, agree, monkeypatch)
 
 def test_the_agents_are_told_what_the_program_expects():
     worker, reviewer = (common.instructions(kind, "owner/repo") for kind in ("worker", "reviewer"))
-    assert all(f"`{name}`" in worker.lower() for name in checks.STEERING)
+    assert all(f"`{name}`" in worker.lower() for name in lockfiles.STEERING)
     assert f"less than {lockfiles.MIN_AGE_DAYS} days old" in worker
     assert "binary file" in worker and "a new `link:`" in worker and "does not show" in worker
     assert f"`{FOLDER / 'settings.toml'}` puts on hold" in worker

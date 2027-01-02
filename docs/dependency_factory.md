@@ -1,9 +1,9 @@
 # Dependency factory
 
 [This workflow](../.github/workflows/factory-dependencies.yml) fixes the routine Dependabot alerts of
-a repository every day: it opens a pull request as a bot, merges it when the tests pass, and that
+a repository every 4 hours: it opens a pull request as a bot, merges it when the tests pass, and that
 deploys it. Nobody reviews the change. That is safe only for updates that the tests can judge, so
-everything else is left alone and listed in the run's summary.
+everything else goes to an agent or to the owner, as [below](#what-happens-to-the-rest).
 
 It is a script, with no AI model. When an update needs a code change, it asks the
 [factory agent](factory_agent.md), whose changes get a review by a second agent. The agents have a
@@ -23,11 +23,31 @@ switch of their own. While that is off, those updates are left to a person.
 | No vulnerable version is left in the lockfile | A resolver can keep an old copy for one Python version, which looks fixed and is not |
 | The required checks pass on the pull request | GitHub refuses the merge without them |
 
+## What happens to the rest
+
+| The alert | Who gets it |
+| --- | --- |
+| The fix needs another major version, or fails the tests | The [agents](factory_agent.md) |
+| It is for a file that the script does not update, such as a `package-lock.json`, or for a package that no tested app uses | The agents. The owner merges what the tests do not cover |
+| That file steers agents or CI, such as one in `.claude` or `.github` | The owner, with an [issue](needs_help.md), because no bot may change it |
+| No fixed release exists, or the package is on hold | Nobody, until that changes. The run's page lists it |
+
+## When it runs
+
+GitHub Actions has [no trigger for a new alert](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+so the workflow looks every 4 hours. GitHub can start a scheduled run hours late, and more starts a day make that matter less.
+
+A release still has to be 3 days old, also for a critical alert. If one is being exploited, start a run with
+`min_age_days=0`, as [below](#operating-it).
+
+This replaces Dependabot's own pull requests, for security and for routine versions. So a package without an
+alert stays on its version until somebody needs a newer one.
+
 ## How a run works
 
 1. **Plan** ([dependencies.py](../src/triggers/dependencies.py)) reads the alerts and applies the rules above. The later jobs work on the same commit and
-   check that the plan has not changed. When nothing is routine, it gives the agent one update that
-   needs a new major version, the most severe first, unless its last one is still open. The task
+   check that the plan has not changed. When nothing is routine, it gives the agent one of the
+   other updates, the most severe first, unless its last one is still open. The task
    lists the facts of each alert, because the agent cannot open them.
 2. **Resolve** ([update_dependencies.py](../src/dark_factory/update_dependencies.py)) raises the version floors in `pnpm-workspace.yaml` or `pyproject.toml` and
    regenerates the lockfiles, one package at a time. A package that breaks a rule is rolled back,

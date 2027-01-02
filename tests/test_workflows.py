@@ -140,7 +140,12 @@ def test_updates_keep_write_access_away_from_package_managers():
     # `actions` starts another run, or the agent. Nothing may push with the workflow's token.
     access = {name: writes(job) for name, job in jobs.items()}
     land = {"actions", "id-token", "issues"}
-    assert access == {"plan": {"actions"}, "resolve": set(), "land": land, "result": set()}
+    assert access == {
+        "plan": {"actions", "issues"},
+        "resolve": set(),
+        "land": land,
+        "result": set(),
+    }
     assert jobs["resolve"]["permissions"] == {"contents": "read"}
     for name, job in jobs.items():
         if name == "result":
@@ -312,7 +317,9 @@ def test_the_picture_in_the_readme_is_current():
         assert f">{config['name']}</text>" in picture
         for start in config["on"].get("schedule", []):
             minute, hour, *_ = start["cron"].split()
-            assert f"{int(hour):02}:{int(minute):02}" in picture
+            first, _, every = hour.partition("/")
+            assert f"{int(first.split('-')[0]):02}:{int(minute):02}" in picture
+            assert not every or f"every {every} hours" in picture
 
 
 @pytest.mark.parametrize("lane", LANES)

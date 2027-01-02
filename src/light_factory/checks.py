@@ -18,12 +18,6 @@ from collections import defaultdict
 from shared import github, lockfiles
 from shared.settings import SETTINGS, FactoryError
 
-# These steer CI, other coding agents or Git, so a small edit can matter more than it looks. A
-# .gitattributes file, for example, can keep other files out of the diff.
-STEERING = set(
-    ".github .claude .codex .agents .vscode .mcp.json agents.md claude.md codeowners "
-    ".gitattributes .gitmodules".split()
-)
 # Where package.json and pyproject.toml list packages, and where pyproject.toml only limits their
 # versions. The rest of those files are settings, such as the oldest Python that a project accepts.
 PACKAGES = (
@@ -99,7 +93,7 @@ def check_files(base: str, commit: str) -> tuple[list[str], list[str]]:
             refused.append(f"{ascii(path)} has a hidden character in its name")
         if entry.split()[1] not in ("100644", "100755", "000000"):  # 000000 is a deleted file
             refused.append(f"{path} is a link, not a file")
-        if not STEERING.isdisjoint(path.lower().split("/")):
+        if lockfiles.steers(path):
             refused.append(f"{path} steers CI, agents or Git, so a person has to change it")
         # CODEOWNERS leaves some of these files open, because a new version is no reason to wait.
         if path.endswith(("package.json", "pyproject.toml", lockfiles.NPM_MANIFEST)):

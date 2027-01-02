@@ -12,7 +12,8 @@ Nothing merges, runs an agent or costs money until the last step.
 - **Lockfiles**: a `pnpm-lock.yaml` with its `pnpm-workspace.yaml` at the root, and a `uv.lock` for
   each Python project.
 - **Pinned versions**: `.python-version`, `.nvmrc` and `packageManager` in `package.json`.
-- **Dependabot alerts**, but not Dependabot's own security updates, which would do the same work.
+- **Dependabot alerts**, but not Dependabot's own pull requests: turn its security updates off in the
+  settings, and have no `dependabot.yml`. Nothing here lands those.
 - **Errors in Logfire**, for the third workflow. Production has to send the commit that it runs as
   `service_version`, and its code has to be in the folder `/app`.
 
