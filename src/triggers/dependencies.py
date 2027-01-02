@@ -32,7 +32,12 @@ class OwnerOnly(FactoryError):
     """There is a fix, but neither the script nor an agent may make it."""
 
 
+class Malware(OwnerOnly):
+    """The package itself is hostile. An update is not enough, because it may have read keys."""
+
+
 MAJOR = "needs a major upgrade"
+MALWARE = "malware"  # GitHub's word for it. Every other alert is "general".
 
 
 def unit_id(unit: dict) -> str:
@@ -45,7 +50,8 @@ def unit_id(unit: dict) -> str:
 
 def open_alerts(repo: str) -> list[dict]:
     query = """.[] | {
-      number, severity: .security_advisory.severity, path: .dependency.manifest_path,
+      number, kind: .security_advisory.classification,
+      severity: .security_advisory.severity, path: .dependency.manifest_path,
       ecosystem: .dependency.package.ecosystem, package: .dependency.package.name,
       range: .security_vulnerability.vulnerable_version_range,
       fix: .security_vulnerability.first_patched_version.identifier}"""
@@ -56,6 +62,10 @@ def open_alerts(repo: str) -> list[dict]:
 
 def route(alert: dict, files: dict[str, str], tested: set, include_untested: bool) -> list[str]:
     """Return the release lines to fix, or raise with the reason a person is needed."""
+    if alert["kind"] == MALWARE:
+        if gone(alert, files):
+            return []
+        raise Malware(f"GitHub reports malware in it, in {alert['path']}")
     if alert["path"] not in lockfiles.LOCKS:
         raise uncovered(alert)
     versions = lockfiles.vulnerable(alert, files)
@@ -75,6 +85,14 @@ def route(alert: dict, files: dict[str, str], tested: set, include_untested: boo
     ):
         raise NotRoutine(f"{MAJOR}, {', '.join(versions)} to {alert['fix']}")
     return sorted({lockfiles.line(ecosystem, v) for v in versions})
+
+
+def gone(alert: dict, files: dict[str, str]) -> bool:
+    """Whether main no longer has this malware. In doubt it does, so that the owner hears of it."""
+    try:
+        return alert["path"] in lockfiles.LOCKS and not lockfiles.vulnerable(alert, files)
+    except FactoryError:  # such as a range that the script cannot read
+        return False
 
 
 def uncovered(alert: dict) -> FactoryError:
@@ -107,6 +125,8 @@ def make_plan(alerts: list[dict], files: dict[str, str], include_untested: bool 
         except FactoryError as error:
             lane = agent if isinstance(error, NotRoutine) else person
             owner = {"owner": True} if isinstance(error, OwnerOnly) else {}
+            if isinstance(error, Malware):
+                owner["malware"] = True
             lane.append({**alert, "reason": str(error), **owner})
             continue
         if not lines:
@@ -212,7 +232,9 @@ def tell_plan(plan: dict, asked: tuple[str, str] | None) -> None:
         for a in plan[lane]
     ]
     story = ["Not updated by this run:\n" + "\n".join(dict.fromkeys(waits))] if waits else []
-    if plan["routine"]:
+    if bad := dict.fromkeys(a["package"] for a in plan["person"] if a.get("malware")):
+        github.tell(f"Malware in {', '.join(bad)}", needs_help.LOOK, *story)
+    elif plan["routine"]:
         names = ", ".join(unit_id(unit) for unit in plan["routine"])
         github.tell("The update did not finish", f"It was about {names}.", *story)
     elif asked:
@@ -223,12 +245,17 @@ def tell_plan(plan: dict, asked: tuple[str, str] | None) -> None:
 
 
 def tell_owner(repo: str, plan: dict) -> None:
-    """Ask for what only the owner can update, or close the issue once nothing of it is left."""
-    left = dict.fromkeys(f"{a['package']}: {a['reason']}" for a in plan["person"] if a.get("owner"))
-    if left:
-        needs_help.owner_updates(repo, "; ".join(left))
-    else:
-        needs_help.settle(repo, needs_help.BY_HAND)
+    """Ask for what only the owner can do, or close each issue once nothing of it is left."""
+    waits = [a for a in plan["person"] if a.get("owner")]
+    for name, ask, malware in (
+        (needs_help.MALWARE, needs_help.malware_found, True),
+        (needs_help.BY_HAND, needs_help.owner_updates, False),
+    ):
+        mine = [a for a in waits if a.get("malware", False) == malware]
+        if left := dict.fromkeys(f"{a['package']}: {a['reason']}" for a in mine):
+            ask(repo, "; ".join(left))
+        else:
+            needs_help.settle(repo, name)
 
 
 def main() -> int:

@@ -14,6 +14,9 @@ Nothing merges, runs an agent or costs money until the last step.
 - **Pinned versions**: `.python-version`, `.nvmrc` and `packageManager` in `package.json`.
 - **Dependabot alerts**, but not Dependabot's own pull requests: turn its security updates off in the
   settings, and have no `dependabot.yml`. Nothing here lands those.
+- **Malware alerts**, in the same settings. They are free, and [one goes to you](dependency_factory.md#what-happens-to-the-rest).
+- **CodeQL**, if you like, with its default setup. It is free for a public repository. The agents wait for it
+  and [fix what it finds](factory_agent.md) in their pull requests. Without it, nothing changes.
 - **Errors in Logfire**, for the third workflow. Production has to send the commit that it runs as
   `service_version`, and its code has to be in the folder `/app`.
 

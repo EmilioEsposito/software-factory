@@ -30,6 +30,7 @@ switch of their own. While that is off, those updates are left to a person.
 | The fix needs another major version, or fails the tests | The [agents](factory_agent.md) |
 | It is for a file that the script does not update, such as a `package-lock.json`, or for a package that no tested app uses | The agents. The owner merges what the tests do not cover |
 | That file steers agents or CI, such as one in `.claude` or `.github` | The owner, with an [issue](needs_help.md), because no bot may change it |
+| The package is malware, whether or not a safe release exists | The owner, with an issue at the next check. It may have read keys already, and only the owner can replace them |
 | No fixed release exists, or the package is on hold | Nobody, until that changes. The run's page lists it |
 
 ## When it runs

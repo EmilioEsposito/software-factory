@@ -3,7 +3,7 @@
 
   1. The worker writes the change and opens a draft pull request, or adds the change to one that is
      still open.
-  2. This program checks the change (checks.py) and waits for the tests.
+  2. This program checks the change (checks.py) and waits for the tests and CodeQL.
   3. The reviewer comments on the lines, then approves the change or asks for fixes.
 
 A problem in step 2 or 3 goes back to the worker, twice at most. In the end this program merges the
@@ -28,7 +28,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # for the other folders
 
-from light_factory.checks import Problem, check_change, check_tests, shortened
+from light_factory.checks import (
+    Problem,
+    check_change,
+    check_code_scan,
+    check_tests,
+    shortened,
+)
 from light_factory.helpers import screenshots
 from light_factory.helpers.bots import Bot
 from light_factory.platforms import claude, claude_gha, codex
@@ -108,7 +114,7 @@ class Task:
         self.keys = worker_keys(token, wanted)
         self.agents = []
         self.screenshots = screenshots.Screenshots(f"{run}-{attempt}")
-        # The commit that was checked last, what changes in its lockfiles, and if the tests passed
+        # The commit that was checked last, what changes in its lockfiles, and if the tests and CodeQL passed
         self.commit, self.moves, self.passed = None, None, False
         # What the last review says, and about which commit
         self.verdict, self.reviewed = None, None
@@ -410,6 +416,7 @@ class Task:
             _, base = self.compare(self.commit)
             self.moves, reasons = check_change(base, self.commit)
             check_tests(self.repo, self.commit)
+            reasons += check_code_scan(self.repo, self.commit)
             self.passed = True
             reasons += self.review(pull, base)
             if reasons or not self.clashes(pull):

@@ -12,7 +12,7 @@ The [dependency factory](dependency_factory.md) sends it updates that need a cod
 ```mermaid
 flowchart TB
   start([An upgrade, an error<br>from production, or<br>a person's task]) --> worker
-  worker[<b>Worker</b><br>opens a pull request,<br>or adds to an open one] --> checks[<b>Checks and tests</b>]
+  worker[<b>Worker</b><br>opens a pull request,<br>or adds to an open one] --> checks[<b>Checks, tests<br>and CodeQL</b>]
   checks -- fail --> worker
   checks -- pass --> reviewer[<b>Reviewer</b><br>comments on lines]
   reviewer -- asks for changes --> worker
@@ -22,7 +22,9 @@ flowchart TB
 ```
 
 A problem goes back to the worker twice at most, and then the owner decides. The owner also gets it
-when the worker cannot fix a failed test. An error from production can turn out to need no change.
+when the worker cannot fix a failed test. If the repository uses [CodeQL](setup.md#1-what-the-repository-needs), GitHub's
+scan for security bugs, its failed check counts like a failed test. A worker that thinks a finding is wrong
+says so, and the owner decides. An error from production can turn out to need no change.
 The worker then says why, and the run ends without a pull request.
 
 | File | What it does |

@@ -57,6 +57,7 @@ jobs:
       story: ${{ steps.task.outputs.story }}
     permissions:
       actions: read # read the Tests run and its log
+      checks: read # read what CodeQL found
       contents: read
       id-token: write # prove which workflow this is, instead of an API key
       issues: write # ask for help when something breaks

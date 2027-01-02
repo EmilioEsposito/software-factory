@@ -280,6 +280,7 @@ class GitHub:
         self.comments: list[dict] = []
         self.replies: list[tuple[str, str]] = []  # to comments, by a worker on Codex
         self.decision = "APPROVED"  # what GitHub makes of the reviews and the rules for main
+        self.scans = []  # what CodeQL says, by commit. Without any, the repository has none
         self.tests: list = ["success"]  # how the next runs end; the last one repeats
         self.tested: list[str] = []
         self.updates: list[str] = []  # merges of main that a branch gets after the next look
@@ -501,6 +502,7 @@ def hub(monkeypatch, tmp_path, repositories):
     monkeypatch.setattr(github, "run", hub.run)
     monkeypatch.setattr(github, "wait_for", lambda check, **kwargs: check() or check())
     monkeypatch.setattr(github, "finished_tests", hub.finished_tests)
+    monkeypatch.setattr(github, "code_scan", lambda *a: hub.scans.pop(0) if hub.scans else None)
     monkeypatch.setattr(github, "deployed", hub.deployed)
     monkeypatch.setattr(github, "failed_on_main", lambda *a: [])
     for name, value in {
@@ -709,6 +711,67 @@ def test_the_worker_sees_why_each_job_failed(monkeypatch):
         "\n".join([f"> {job}", *["> a test passed"] * 148, f"> {why}", f"> {error}"])
         for job, why in failures.items()
     ]
+
+
+FOUND = {
+    "path": "app.py",
+    "start_line": 3,
+    "title": "Clear-text logging",
+    "message": "This logs a password.",
+}
+
+
+def test_codeql_goes_back_to_the_worker_like_a_failed_test(cloud, hub):
+    hub.scans = [({"conclusion": "failure"}, [FOUND]), ({"conclusion": "success"}, [])]
+    cloud.turns["worker"] = [hub.works(UPGRADE), hub.works({"app.py": "x = 1\n"})]
+    cloud.turns["reviewer"] = [hub.submits("APPROVED")]
+    assert agent_task.main() == 0
+    (_, fix) = cloud.messages(1)
+    assert "CodeQL finds a security bug" in fix
+    assert "> app.py, line 3: Clear-text logging\n> This logs a password." in fix
+    assert len(hub.tested) == 2 and not hub.scans
+
+
+def test_a_scan_without_a_result_goes_to_the_owner(monkeypatch):
+    for scan in ((None, []), ({"conclusion": "timed_out"}, [])):
+        monkeypatch.setattr(github, "code_scan", lambda *a, scan=scan: scan)
+        [reason] = checks.check_code_scan("owner/repo", "a1")
+        assert "CodeQL did not finish" in reason
+    for scan in (None, ({"conclusion": "neutral"}, [FOUND])):
+        monkeypatch.setattr(github, "code_scan", lambda *a, scan=scan: scan)
+        assert checks.check_code_scan("owner/repo", "a1") == []
+
+
+def test_the_program_waits_for_codeql(monkeypatch):
+    def run(name, status="completed", conclusion="success", app="github-actions"):
+        return {
+            "id": 5,
+            "name": name,
+            "status": status,
+            "conclusion": conclusion,
+            "html_url": "link",
+            "app": {"slug": app},
+        }
+
+    rounds, asked = [], []
+
+    def gh(*command):
+        asked.append(command)
+        if "annotations" in command[2]:
+            return json.dumps([FOUND])
+        return "\n".join(json.dumps(one) for one in (rounds.pop(0) if rounds else []))
+
+    monkeypatch.setattr(github, "run", gh)
+    monkeypatch.setattr(github.time, "sleep", lambda seconds: None)
+    # Another app's check of the same name does not count, and neither do the tests.
+    rounds[:] = [[run("pytest"), run("CodeQL", app="stranger")]]
+    assert github.code_scan("owner/repo", "a1") is None
+
+    jobs = run("Analyze (python)")
+    done = run("CodeQL", conclusion="failure", app=github.SCANNER)
+    rounds[:] = [[run("Analyze (python)", "in_progress", None)], [jobs], [jobs], [jobs, done]]
+    assert github.code_scan("owner/repo", "a1") == (done, [FOUND])
+    assert "check-runs/5/annotations" in asked[-1][2]
 
 
 def test_the_worker_can_disagree(cloud, hub):
