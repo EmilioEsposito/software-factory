@@ -116,6 +116,9 @@ def code_scan(repo: str, sha: str) -> tuple[dict | None, list[dict]] | None:
     The jobs "Analyze (python)" and so on scan the code. Then GitHub adds the check "CodeQL", which fails
     from the severity on that the repository's settings name. None if the repository has no CodeQL. The
     result is None if it has, but there is none.
+
+    The check is there and "completed" as soon as the first job is done. Until the last one is, it is
+    neutral and its title says "2 configurations not found".
     """
     url = f"repos/{repo}/commits/{sha}/check-runs?per_page=100"
 
@@ -131,7 +134,10 @@ def code_scan(repo: str, sha: str) -> tuple[dict | None, list[dict]] | None:
 
     def reported():
         result, _ = read()
-        return result[0] if result and result[0]["status"] == "completed" else None
+        if not result or result[0]["status"] != "completed":
+            return None
+        early = re.search(r"configurations? not found", result[0]["output"]["title"] or "")
+        return None if early else result[0]
 
     result, jobs = wait_for(read, minutes=2)
     if not result and not jobs:
